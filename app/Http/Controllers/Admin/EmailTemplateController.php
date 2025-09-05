@@ -48,7 +48,7 @@ class EmailTemplateController extends AdminBaseController
      */
     public function show(EmailTemplates $template): Factory|View|Application
     {
-        $this->authorize('update payment_gateways');
+        $this->authorize('update email_templates');
 
         $breadcrumbs = [
                 ['link' => url(config('app.admin_path')."/dashboard"), 'name' => __('locale.menu.Dashboard')],

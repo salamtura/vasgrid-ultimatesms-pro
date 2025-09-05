@@ -330,8 +330,8 @@
                                             <label class="form-label required"
                                                    for="country">{{ __('locale.labels.country') }}</label>
                                             <select class="select2 w-100" name="country" id="country" required>
-                                                @foreach(Helper::countries() as $country)
-                                                    <option value="{{$country['name']}}" {{ config('app.country') == $country['name'] ? 'selected': null }}> {{ $country['name'] }}</option>
+                                                @foreach($countries as $country)
+                                                    <option value="{{$country->name}}" {{ config('app.country') == $country->name ? 'selected': null }}> {{ $country->name }}</option>
                                                 @endforeach
                                             </select>
                                         </div>
@@ -391,6 +391,11 @@
                                         <div class="content-header my-2 py-1">
                                             <h2 class="fw-bolder mb-75">{{ __('locale.labels.payment_options') }}</h2>
                                             <span>{{ __('locale.payment_gateways.click_on_correct_option') }}</span>
+
+                                            @if(\App\Models\AppConfig::getTaxSettings()['enabled'] == 'yes')
+                                                <hr>
+                                                <span class="text-warning">{{ __('locale.tax.tax_rate_description', ['tax_rate' => \App\Models\AppConfig::getTaxSettings()['default_rate'].'%']) }} </span>
+                                            @endif
                                         </div>
 
                                         <div class="row gx-2">

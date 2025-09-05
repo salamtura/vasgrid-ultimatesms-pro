@@ -7,7 +7,7 @@ class RequirementsChecker
     /**
      * Minimum PHP Version Supported (Override is in installer.php config file).
      */
-    private $_minPhpVersion = '8.1.0';
+    private $_minPhpVersion = '8.2.0';
 
     /**
      * Check for the server requirements.

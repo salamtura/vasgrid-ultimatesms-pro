@@ -35,22 +35,44 @@
             'update_coverage'  => 'Mettre à jour la couverture',
             'submit'           => 'Soumettre',
 
-            'search'     => 'Rechercher',
-            'processing' => 'Traitement en cours...',
+            'search'         => 'Rechercher',
+            'processing'     => 'Traitement en cours...',
+            'proceed'        => 'Continuer',
+            'please_wait'    => 'Veuillez patienter',
+
+            /*Version 3.11*/
+            'buy_more'       => 'Acheter plus',
+            'block'          => 'Bloquer',
+            'activate'       => 'Activer',
+            'set'            => 'Définir',
+            'add'            => 'Ajouter',
+
+            /*Version 3.12*/
+            'add_pricing'    => 'Ajouter un tarif',
+            'update_pricing' => 'Mettre à jour le tarif',
+
+            /*Version 3.13*/
+            'generate'       => 'Générer',
 
         ],
 
         //Localization for application exception
         'exceptions' => [
-            'general'                  => 'Exception de serveur',
-            'unauthorized'             => 'Action non autorisée',
-            'invalid_action'           => 'Action non valide.  Veuillez réessayer.',
-            'something_went_wrong'     => 'Un problème est survenu.  Veuillez réessayer',
-            'upload_disable_demo_mode' => 'Le téléchargement de fichiers est désactivé en mode démo..',
-            'invalid_image'            => 'Image invalide.  Veuillez mettre à jour la bonne.',
-            'registration_disabled'    => 'L\'enregistrement est désactivé.',
-            'user_verification'        => 'La vérification des utilisateurs est désactivée.',
-            'invalid_sms_type'         => 'Veuillez insérer un type de SMS valide appelé plain, unicode, voice, mms, viber, OTP et whatsapp.',
+            'general'                        => 'Exception de serveur',
+            'unauthorized'                   => 'Action non autorisée',
+            'invalid_action'                 => 'Action non valide.  Veuillez réessayer.',
+            'something_went_wrong'           => 'Un problème est survenu.  Veuillez réessayer',
+            'upload_disable_demo_mode'       => 'Le téléchargement de fichiers est désactivé en mode démo..',
+            'invalid_image'                  => 'Image invalide.  Veuillez mettre à jour la bonne.',
+            'registration_disabled'          => 'L\'enregistrement est désactivé.',
+            'user_verification'              => 'La vérification des utilisateurs est désactivée.',
+            'invalid_sms_type'               => 'Veuillez insérer un type de SMS valide appelé plain, unicode, voice, mms, viber, OTP et whatsapp.',
+            'update'                         => 'Un problème est survenu lors de la mise à jour de l\'utilisateur/des utilisateurs.',
+            'delete'                         => 'Un problème est survenu lors de la suppression de l\'utilisateur/des utilisateurs.',
+            'super_admin_protect'            => 'Le compte super administrateur ne peut pas être activé ou désactivé.',
+            'super_admin_delete'             => 'Le compte super administrateur ne peut pas être supprimé.',
+            'first_user_cannot_be_destroyed' => 'Le premier utilisateur ne peut pas être supprimé.',
+
         ],
 
         //Localization for application labels
@@ -586,6 +608,61 @@
             'accepted'                              => 'Accepté',
             'rejected'                              => 'Rejeté',
             'skipped'                               => 'Passé',
+            'request_new'                           => 'Demander Nouveau',
+            'multiple_self'                         => 'Saisie Multiple par l’Utilisateur',
+            'type_message'                          => 'Vous pouvez randomiser le message en utilisant spintax. Par exemple : "{Hi|Hello} {John|Jane}" donnera "Hi John" ou "Hello Jane".',
+            'characters'                            => 'Caractères',
+            'encoding'                              => 'Encodage',
+            'parts'                                 => 'Parties',
+            'length'                                => 'Longueur',
+            'total_user_balances'                   => 'Soldes Totaux',
+            'unicode_sms'                           => 'SMS Unicode',
+
+            /* Version 3.11.0 */
+            'unread'                                => 'Non lu',
+            'recents'                               => 'Récents',
+            'pin'                                   => 'Épingler',
+            'unpin'                                 => 'Désépingler',
+            'pin_the_conversion'                    => 'Épingler la conversation',
+            'added_to_pinned'                       => 'Ajouté aux épinglés',
+            'chats'                                 => 'Discussions',
+            'reports_ratio'                         => 'Ratio des rapports',
+            'hello'                                 => 'Bonjour',
+            'regards'                               => "Cordialement \n :appname",
+            'subscription_ends'                     => 'Votre abonnement se terminera le :ends_at',
+            'sms_unit_running_low'                  => 'Votre quota SMS est presque épuisé. Quota actuel : :remaining_unit',
+            'sms_unit_running_low_notice'           => 'Avis de quota SMS faible de :appname',
+            'sms_units'                             => 'Unités SMS',
+            'non_expiry'                            => 'Sans expiration',
+            'unselect_all'                          => 'Tout désélectionner',
+            'tax'                                   => 'Taxe',
+            'vat_percent'                           => 'TVA :percent%',
+            'select_one_or_insert_your_own'         => 'Sélectionnez-en un ou tapez le vôtre',
+
+            /* Version 3.12.0 */
+            'telemarketer_id'                       => 'ID Télévendeur',
+            'select_your_country'                   => 'Sélectionnez votre pays',
+            'units_calculation'                     => '{0} Pas d’unités|{1} 1 unité|[2,*] :count unités',
+
+            /* Version 3.13.0 */
+            'payment_id'                            => 'ID de paiement',
+            'payment_address'                       => 'Adresse de paiement',
+            'pay_address'                           => 'Adresse de paiement',
+            'copy_address_to_clipboard'             => 'Copier l’adresse dans le presse-papiers',
+            'scan_qr_code_for_payment'              => 'Scannez le QR code pour payer',
+            'valid_until'                           => 'Valide jusqu’au',
+            'address_expiry_info'                   => 'Veuillez effectuer votre paiement avant la date d’expiration. L’adresse de paiement ne sera plus valide après cette date.',
+            'model'                                 => 'Modèle',
+            'organization'                          => 'Organisation',
+            'project'                               => 'Projet',
+            'role'                                  => 'Rôle',
+            'generate_with_ai'                      => 'Générer avec IA',
+            'single_sender_id'                      => 'Vous ne pouvez insérer qu’un seul identifiant d’expéditeur.',
+            'sub_accounts'                          => 'Sous-comptes',
+            'parent'                                => 'Parent',
+            'import_summary'                        => 'Résumé de l’importation',
+            'dismiss'                               => 'Ignorer',
+
 
             /*Whatsender Device*/
             'reboot'                                => 'Redémarrage',
@@ -613,6 +690,10 @@
             'phone_number_column_require' => 'Colonne de numéro de téléphone requise',
             'message_column_require'      => 'Colonne de message requise',
             'csv_uploaded'                => 'Le fichier CSV a été téléchargé avec succès',
+            'email_column_require'        => 'Colonne email requise',
+            'password_column_require'     => 'Colonne mot de passe requise',
+            'first_name_column_require'   => 'Colonne prénom requise',
+
         ],
 
 
@@ -656,9 +737,11 @@
                 'description' => 'Désolé, mais le serveur a rencontré une situation qu\'il ne sait pas gérer. Nous allons résoudre ce problème dès que possible.',
             ],
             '503' => [
-                'title'       => 'En maintenance!',
-                'description' => 'Notre site web est en maintenance planifiée.',
+                'title'       => 'En maintenance !',
+                'description' => 'Désolé, mais le serveur est en maintenance. Nous réglerons cela dès que possible.',
+                'notify'      => 'Vous serez informé lorsque nous serons de nouveau en ligne.',
             ],
+
         ],
 
 
@@ -741,6 +824,16 @@
             'OTP'                => 'OTP',
             /*Version 3.9*/
             'Announcements'      => 'Annonces',
+            /*Version 3.11*/
+            'Tax Settings'       => 'Paramètres fiscaux',
+            'Terms Of Use'       => "Conditions d'utilisation",
+            'Privacy Policy'     => 'Politique de confidentialité',
+
+            /*Version 3.13*/
+            'AI Settings'        => "Paramètres de l'IA",
+            'Block Sender ID'    => "Bloquer l'identifiant de l'expéditeur",
+            'Add Plugin'         => 'Ajouter un plugin',
+            'All Plugins'        => 'Tous les plugins',
 
         ],
 
@@ -887,6 +980,17 @@
             'number_of_units'                              => 'Nombre d\'unités',
             'recharge_volume'                              => 'Volume de recharge',
             'credit_price_successfully_updated'            => 'Le prix du crédit a été mis à jour avec succès',
+
+            /*Version 3.12*/
+            'bulk_enable_countries'                        => 'Voulez-vous activer ces pays ?',
+            'bulk_disable_countries'                       => 'Voulez-vous désactiver ces pays ?',
+            'bulk_deleted_countries'                       => 'Voulez-vous supprimer ces pays ?',
+            'enabled_countries'                            => 'Les pays sélectionnés sont activés',
+            'disable_countries'                            => 'Les pays sélectionnés sont désactivés',
+            'deleted_countries'                            => 'Les pays sélectionnés sont supprimés',
+            'sending_credit_price_deleted_successfully'    => 'Le tarif de crédit d’envoi a été supprimé avec succès.',
+            'calculate_price'                              => 'Calculez votre prix par SMS',
+            'unit_detection'                               => 'Détection des unités SMS pour chaque partie du message',
 
         ],
 
@@ -1072,6 +1176,16 @@
             /*Version 3.8*/
             'client_can_delete_account'            => 'Autoriser le client à supprimer son propre compte',
 
+            /*Version 3.13*/
+            'set_maintenance_mode'                 => 'Configurez votre mode maintenance',
+            'enable_maintenance_mode'              => 'Marquez votre application comme en maintenance',
+            'disable_maintenance_mode'             => 'Marquez votre application comme disponible',
+            'maintenance_secret'                   => 'Définissez une chaîne unique (ex. letmein, codeglen, admin-access-2025) pour permettre à certains utilisateurs de contourner le mode maintenance en visitant :url/votre-cle-secrete. Cela est utile pour les tests ou un accès privilégié pendant les mises à jour',
+            'maintenance_access_information'       => 'Vous pouvez accéder au mode maintenance en visitant <code>:url/:secret</code>. Notez que vous devez être connecté en tant qu’administrateur pour accéder à cette page.',
+            'time_format'                          => 'Format de l’heure',
+            'client_can_create_subaccount'         => 'Permettre au client de créer des sous-comptes',
+            'client_can_delete_subaccount'         => 'Permettre au client de supprimer des sous-comptes',
+
         ],
 
         'payment_gateways' => [
@@ -1115,18 +1229,30 @@
             'invalid_phone_number'          => ':phone est un numéro de téléphone invalide',
 
 
-            'profile_was_successfully_updated' => 'Le profil a été mis à jour avec succès',
-            'both_password_not_matched'        => 'Les deux mots de passe ne correspondent pas',
-            'new_password_field_was_empty'     => 'Le nouveau champ de mot de passe était vide',
-            'old_password_not_matched'         => 'L :attribute correspond à l \'ancien mot de passe',
-            'token_successfully_regenerate'    => 'Le jeton a été régénéré avec succès',
-            'no_active_subscription'           => 'Vous n\'avez aucun abonnement actif. Veuillez accéder à l’option <strong> Facturation </strong> du menu déroulant <strong> Profil </strong> et <strong> Souscrire </strong> à un nouveau forfait.',
-            'add_unit_successful'              => 'Les unités ont été ajoutées avec succès',
-            'add_unit_to_your_account'         => 'Add Unit to your account',
+            'profile_was_successfully_updated'              => 'Le profil a été mis à jour avec succès',
+            'both_password_not_matched'                     => 'Les deux mots de passe ne correspondent pas',
+            'new_password_field_was_empty'                  => 'Le nouveau champ de mot de passe était vide',
+            'old_password_not_matched'                      => 'L :attribute correspond à l \'ancien mot de passe',
+            'token_successfully_regenerate'                 => 'Le jeton a été régénéré avec succès',
+            'no_active_subscription'                        => 'Vous n\'avez aucun abonnement actif. Veuillez accéder à l’option <strong> Facturation </strong> du menu déroulant <strong> Profil </strong> et <strong> Souscrire </strong> à un nouveau forfait.',
+            'add_unit_successful'                           => 'Les unités ont été ajoutées avec succès',
+            'add_unit_to_your_account'                      => 'Add Unit to your account',
 
             /*Version 3.3*/
-            'send_welcome_email'               => 'Envoyer un e-mail de bienvenue',
-            'admin_cannot_be_impersonated'     => 'L\'utilisateur administrateur ne peut pas être usurpé',
+            'send_welcome_email'                            => 'Envoyer un e-mail de bienvenue',
+            'admin_cannot_be_impersonated'                  => 'L\'utilisateur administrateur ne peut pas être usurpé',
+
+            /*Version 3.11*/
+            'show_hide_api_token'                           => 'Afficher/masquer le jeton API',
+            'copy_api_token'                                => 'Copier le jeton API',
+
+            /*Version 3.13*/
+            'import_customers'                              => 'Importer des clients',
+            'import_file_description'                       => 'Le fichier doit contenir les colonnes <code>Prénom</code>, <code>Email</code>, <code>Mot de passe</code> et <code>Téléphone</code> pour une importation réussie. Veuillez vous assurer que le fichier est au format <code>CSV</code>. Pour le fuseau horaire, utilisez le format <code>UTC</code>. Voici la liste des fuseaux horaires UTC : <a href="https://www.php.net/manual/en/timezones.php" target="_blank">https://www.php.net/manual/en/timezones.php</a>. Pour le numéro de téléphone, utilisez le code pays suivi du numéro.',
+            'import_customers_failed'                       => 'Les clients n’ont pas été importés',
+            'import_customers_successfully'                 => 'Les clients ont été importés avec succès',
+            'customers_successfully_imported_in_background' => 'L’importation de vos clients est en cours de traitement en arrière-plan. Vous recevrez un email une fois l’importation terminée.',
+
         ],
 
 
@@ -1301,6 +1427,12 @@
             'buy_numbers_using_api'              => 'Acheter des numéros en utilisant l\'API',
             'automations'                        => 'Automatisations',
 
+            /*Version 3.13*/
+            'gateway_wise_billing'               => 'Facturation par passerelle',
+            'ai_settings'                        => 'Paramètres IA',
+            'block_sender_id'                    => 'Bloquer l’identifiant de l’expéditeur',
+            'install'                            => 'Installer',
+
         ],
 
         'contacts'  => [
@@ -1389,6 +1521,13 @@
             'contact_successfully_retrieved'              => 'Le contact a été récupéré avec succès',
             'you_have_successfully_unsubscribe'           => 'Vous vous êtes désabonné avec succès de :contact_group',
 
+            /*Version 3.11*/
+            'contact_fields'                              => 'Champs de contact',
+            'force_export_phone_number'                   => 'Forcer l’export du numéro de téléphone',
+            'force_export_phone_number_help'              => 'Si cette option est cochée, le champ du numéro de téléphone sera exporté même s’il n’est pas sélectionné. Si vous ne souhaitez pas exporter ce champ, décochez cette option.',
+            'contact_fields_not_found'                    => 'Champs de contact introuvables',
+
+
         ],
 
 
@@ -1456,6 +1595,16 @@
             'stop_recurring'             => 'Arrêter la récurrence',
             'campaign_mark_as_delivered' => 'Campagne marquée comme livrée',
             'total_recipients'           => 'Total des destinataires',
+            'campaign_reference'         => 'Référence (pour le suivi)',
+            'campaign_name_hint'         => 'ex. Invitation, Information, Promo, Alerte, etc',
+
+//Version 3.10
+            'campaign_paused_by_user'    => 'La campagne a été mise en pause par l’utilisateur',
+
+//Version 3.12
+            'country_not_covered'        => 'Le code pays :country n’est pas couvert par votre forfait attribué',
+            'sms_not_covered'            => 'Les SMS de type :sms_type ne sont pas couverts par votre forfait attribué pour ce code pays :country',
+            'too_many_numbers'           => 'Vous ne pouvez pas envoyer plus de 100 SMS dans une seule requête.',
 
 
         ],
@@ -1485,6 +1634,11 @@
             /*Version 3.9*/
             'viber_api'             => 'API Viber',
             'otp_api'               => 'API OTP',
+
+            /*Version 3.11*/
+            'webhook_url'           => 'URL du Webhook',
+            'add_webhook'           => 'Ajouter un Webhook pour les messages reçus',
+            'webhook_url_required'  => "L'URL du Webhook est requise",
 
         ],
 
@@ -1774,6 +1928,81 @@ on ',
             "min"         => "Veuillez saisir une valeur supérieure ou égale à {0}.",
             "creditcard"  => "Veuillez saisir un numéro de carte de crédit valide.",
             "step"        => "Veuillez saisir une valeur qui est un multiple de {0}.",
+        ],
+
+        'tax'            => [
+            'tax_settings_updated'       => 'Paramètres fiscaux mis à jour',
+            'enable_tax'                 => 'Activer la taxe',
+            'enable_tax_description'     => 'Spécifiez un taux de taxe à appliquer à tous les paiements de vos utilisateurs',
+            'default_tax_rate'           => 'Taux de taxe par défaut',
+            'country_specific_tax_rates' => 'Si vous souhaitez définir un taux de taxe différent pour un pays, spécifiez-le dans la liste ci-dessous',
+            'tax_by_country'             => 'Taxe par pays',
+            'no_country_added'           => 'Aucun pays ajouté',
+            'tax_rate'                   => 'Taux de taxe',
+            'update_your_tax_rate'       => 'Mettez à jour votre taux de taxe',
+            'tax_rate_description'       => 'Le taux de taxe :tax_rate sera appliqué à tous vos paiements',
+        ],
+
+        /*Version 3.13*/
+        'ai'             => [
+            'generate_message'     => 'Générer un message avec l’IA',
+            'goal'                 => 'Quel est l’objectif du message',
+            'tone'                 => 'Ton préféré',
+            'friendly'             => 'Amical',
+            'professional'         => 'Professionnel',
+            'casual'               => 'Décontracté',
+            'urgent'               => 'Urgent',
+            'audience'             => 'Public cible',
+            'goal_placeholder'     => 'ex. Promouvoir une campagne de réduction',
+            'audience_placeholder' => 'ex. Clients existants, nouveaux prospects',
+            'fill_out_fields'      => 'Veuillez remplir les champs objectif et public.',
+            'error'                => 'Échec de la génération du message. Veuillez réessayer plus tard.',
+        ],
+
+// Blocage des SenderID
+        'block_senderid' => [
+            'confirm_delete_selected' => 'Êtes-vous sûr de vouloir supprimer les identifiants d’expéditeur sélectionnés ?',
+            'block_new'               => 'Bloquer un nouvel identifiant d’expéditeur',
+            'blocked_success'         => "L'identifiant d’expéditeur a été bloqué avec succès.",
+            'deleted_success'         => "L'identifiant d’expéditeur bloqué a été supprimé avec succès.",
+            'bulk_delete_success'     => 'Les identifiants d’expéditeur bloqués sélectionnés ont été supprimés avec succès.',
+            'sender_id_blocked'       => 'L’identifiant d’expéditeur <strong>:sender_id</strong> est bloqué en raison d’une activité de spam.',
+        ],
+
+// Sous-comptes
+        'sub_accounts'   => [
+            'add_new'                       => 'Ajouter un nouveau sous-compte',
+            'add_password'                  => 'Ajouter un mot de passe',
+            'send_invitation'               => 'Envoyer une invitation',
+            'accept_invitation'             => 'Accepter l’invitation',
+            'active_account'                => 'Compte actif',
+            'update_sub_account'            => 'Mettre à jour le sous-compte',
+            'sub_account_added'             => 'Sous-compte ajouté avec succès',
+            'sub_account_updated'           => 'Sous-compte mis à jour avec succès',
+            'sub_account_deleted'           => 'Sous-compte supprimé avec succès',
+            'sub_account_status_updated'    => 'Statut du sous-compte mis à jour avec succès',
+            'enable_selected_sub_accounts'  => 'Êtes-vous sûr de vouloir activer les sous-comptes sélectionnés ?',
+            'disable_selected_sub_accounts' => 'Êtes-vous sûr de vouloir désactiver les sous-comptes sélectionnés ?',
+            'delete_selected_sub_accounts'  => 'Êtes-vous sûr de vouloir supprimer les sous-comptes sélectionnés ?',
+            'sub_accounts_enabled'          => 'Sous-comptes sélectionnés activés',
+            'sub_accounts_disabled'         => 'Sous-comptes sélectionnés désactivés',
+            'sub_accounts_deleted'          => 'Sous-comptes sélectionnés supprimés',
+            'invitation.subject'            => 'Vous êtes invité à rejoindre comme sous-compte sur :app_name',
+            'invitation.body'               => 'Vous avez été invité à rejoindre comme sous-compte. Veuillez cliquer sur le bouton ci-dessous pour accepter l’invitation et définir votre mot de passe',
+            'invitation.footer'             => "Si vous n'attendiez pas cette invitation, vous pouvez ignorer cet email en toute sécurité.",
+            'sub_account_activated'         => 'Votre compte est maintenant actif.',
+            'accept_invitation_description' => 'Veuillez saisir votre mot de passe pour accepter l’invitation',
+            'manage_account'                => 'Gérer le compte',
+            'login_as_parent'               => 'Se connecter en tant que compte principal',
+            'login_as_parent_message'       => 'Vous êtes actuellement connecté en tant que sous-compte. Vous pouvez gérer le compte principal ci-dessous.',
+        ],
+
+        'plugins' => [
+            'install_description' => 'Choisissez un paquet de plugin depuis votre PC pour le télécharger. Normalement, il s’agit d’une archive ZIP contenant les fichiers sources ainsi que les informations méta du plugin',
+            'author'              => 'Auteur',
+            'version'             => 'Version',
+            'activate'            => 'Activer',
+            'installed'           => 'Plugin installé avec succès',
         ],
 
 

@@ -41,6 +41,10 @@
 
             /*Version 3.9*/
             'processing'       => 'Obravnavati...',
+
+
+            /*Version 3.11*/
+            'buy_more'         => 'Kupi več',
         ],
 
         //Localization for application exception
@@ -583,6 +587,31 @@
 
             /*Version 3.10.0*/
             'unsubscribe_url'                            => 'Odjava URL',
+            'request_new'                                => 'Zahtevaj novo',
+            'multiple_self'                              => 'Večkratni samovnos',
+            'type_message'                               => 'Nimate SMS predloge? Potem vnesite svojo sporočilo tukaj',
+            'characters'                                 => 'Znakov',
+            'encoding'                                   => 'Kodiranje',
+            'parts'                                      => 'Delov',
+            'length'                                     => 'Dolžina',
+            'total_user_balances'                        => 'Skupni saldi',
+            'unicode_sms'                                => 'Unicode SMS',
+
+            /*Version 3.11.0*/
+            'unread'                                     => 'Nečitano',
+            'recents'                                    => 'Nedavne',
+            'pin'                                        => 'Pripni',
+            'unpin'                                      => 'Odpni',
+            'pin_the_conversion'                         => 'Pripni konverzacijo',
+            'added_to_pinned'                            => 'Dodano med pripete',
+            'chats'                                      => 'Četi',
+            'reports_ratio'                              => 'Razmerje poročil',
+            'hello'                                      => 'Pozdravljeni',
+            'regards'                                    => 'pozdravljeni \n :appname',
+            'subscription_ends'                          => 'Vaša naročnina se bo končala ob :ends_at',
+            'sms_unit_running_low'                       => 'Vaša enota za SMS se izteka. Vaša trenutna enota za SMS: :remaining_unit',
+            'sms_unit_running_low_notice'                => 'Obvestilo o nizki enoti SMS iz :appname',
+
 
             /*Whatsender naprava*/
             'reboot'                                     => 'Ponovni zagon',

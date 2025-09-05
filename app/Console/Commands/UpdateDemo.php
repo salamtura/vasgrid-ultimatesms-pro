@@ -7,18 +7,16 @@
     use App\Models\AppConfig;
     use App\Models\Automation;
     use App\Models\Blacklists;
+    use App\Models\BlockSenderId;
     use App\Models\Campaigns;
     use App\Models\CampaignsList;
     use App\Models\CampaignsSenderid;
-    use App\Models\ChatBox;
-    use App\Models\ChatBoxMessage;
     use App\Models\ContactGroups;
     use App\Models\Contacts;
     use App\Models\Currency;
     use App\Models\Customer;
     use App\Models\Invoices;
     use App\Models\Keywords;
-    use App\Models\Language;
     use App\Models\Notifications;
     use App\Models\PhoneNumbers;
     use App\Models\Plan;
@@ -38,6 +36,7 @@
     use App\Models\User;
     use App\Repositories\Eloquent\EloquentSendingServerRepository;
     use Carbon\Carbon;
+    use Database\Seeders\ChatBoxSeeder;
     use Faker\Factory;
     use Illuminate\Console\Command;
     use Illuminate\Support\Facades\DB;
@@ -127,71 +126,6 @@
                     ]
                 ),
             ]);
-
-            DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-            DB::table('languages')->truncate();
-            DB::statement('SET FOREIGN_KEY_CHECKS=1;');
-
-            $languages = [
-                [
-                    'name'     => 'English',
-                    'code'     => 'en',
-                    'iso_code' => 'us',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'French',
-                    'code'     => 'fr',
-                    'iso_code' => 'fr',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'Chinese',
-                    'code'     => 'zh',
-                    'iso_code' => 'cn',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'Spanish',
-                    'code'     => 'es',
-                    'iso_code' => 'es',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'Portuguese',
-                    'code'     => 'pt',
-                    'iso_code' => 'br',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'Arabic',
-                    'code'     => 'ar',
-                    'iso_code' => 'sa',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'Italian',
-                    'code'     => 'it',
-                    'iso_code' => 'it',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'Korean',
-                    'code'     => 'ko',
-                    'iso_code' => 'kr',
-                    'status'   => true,
-                ],
-                [
-                    'name'     => 'Slovenian',
-                    'code'     => 'sl',
-                    'iso_code' => 'sk',
-                    'status'   => true,
-                ],
-            ];
-
-            foreach ($languages as $language) {
-                Language::create($language);
-            }
 
             $defaultPassword = '12345678';
 
@@ -499,6 +433,9 @@
                 'updated_at'        => Carbon::now()->subMonths(3),
             ]);
 
+            $customer_two->api_token = $customer_two->createToken('dlt@codeglen.com')->plainTextToken;
+            $customer_two->save();
+
             $customer->create([
                 'user_id'            => $customer_two->id,
                 'company'            => 'Codeglen',
@@ -590,6 +527,10 @@
                 'updated_at'        => Carbon::now()->subMonths(2),
             ]);
 
+            $customer_three->parent_id = $customer_two->id;
+            $customer_three->api_token = $customer_three->createToken('kashem97@gmail.com')->plainTextToken;
+            $customer_three->save();
+
             $customer->create([
                 'user_id'            => $customer_three->id,
                 'company'            => 'Codeglen',
@@ -661,6 +602,10 @@
                 'updated_at'        => Carbon::now()->subMonth(),
             ]);
 
+
+            $customer_four->api_token = $customer_four->createToken('jhon@gmail.com')->plainTextToken;
+            $customer_four->save();
+
             $customer->create([
                 'user_id'            => $customer_four->id,
                 'company'            => 'Codeglen',
@@ -731,6 +676,9 @@
                 'updated_at'        => Carbon::now()->subMonth(),
             ]);
 
+            $customer_five->api_token = $customer_five->createToken('sara@gmail.com')->plainTextToken;
+            $customer_five->save();
+
             $customer->create([
                 'user_id'            => $customer_five->id,
                 'company'            => 'Codeglen',
@@ -783,6 +731,83 @@
                     'profile'      => 'yes',
                 ]),
             ]);
+
+
+            $customer_six = $user->create([
+                'first_name'        => 'Sub',
+                'last_name'         => 'Account',
+                'image'             => null,
+                'email'             => 'subaccount@gmail.com',
+                'password'          => bcrypt($defaultPassword),
+                'status'            => true,
+                'is_admin'          => false,
+                'is_customer'       => true,
+                'active_portal'     => 'customer',
+                'locale'            => app()->getLocale(),
+                'timezone'          => config('app.timezone'),
+                'email_verified_at' => now(),
+                'created_at'        => Carbon::now()->subMonth(),
+                'updated_at'        => Carbon::now()->subMonth(),
+            ]);
+
+
+            $customer_six->parent_id = 3;
+            $customer_six->api_token = $customer_six->createToken('sara@gmail.com')->plainTextToken;
+            $customer_six->save();
+
+            $customer->create([
+                'user_id'            => $customer_six->id,
+                'company'            => 'Codeglen',
+                'website'            => 'https://codeglen.com',
+                'address'            => 'Banasree, Rampura',
+                'city'               => 'Dhaka',
+                'postcode'           => '1219',
+                'financial_address'  => 'Banasree, Rampura',
+                'financial_city'     => 'Dhaka',
+                'financial_postcode' => '1219',
+                'tax_number'         => '21-43560267',
+                'state'              => 'Dhaka',
+                'country'            => 'Bangladesh',
+                'phone'              => '8801800000000',
+                'created_at'         => Carbon::now()->subMonth(),
+                'updated_at'         => Carbon::now()->subMonth(),
+                'permissions'        => json_encode([
+                    'view_reports',
+                    'view_contact_group',
+                    'create_contact_group',
+                    'update_contact_group',
+                    'delete_contact_group',
+                    'view_contact',
+                    'create_contact',
+                    'update_contact',
+                    'delete_contact',
+                    'view_numbers',
+                    'buy_numbers',
+                    'release_numbers',
+                    'view_keywords',
+                    'buy_keywords',
+                    'update_keywords',
+                    'release_keywords',
+                    'view_sender_id',
+                    'create_sender_id',
+                    'view_blacklist',
+                    'create_blacklist',
+                    'delete_blacklist',
+                    'sms_campaign_builder',
+                    'sms_quick_send',
+                    'sms_bulk_messages',
+                    'access_backend',
+                ]),
+                'notifications'      => json_encode([
+                    'login'        => 'no',
+                    'sender_id'    => 'no',
+                    'keyword'      => 'yes',
+                    'subscription' => 'yes',
+                    'promotion'    => 'no',
+                    'profile'      => 'yes',
+                ]),
+            ]);
+
 
             DB::statement('SET FOREIGN_KEY_CHECKS=0;');
             DB::table('blacklists')->truncate();
@@ -839,6 +864,43 @@
             foreach ($blacklists as $blacklist) {
                 Blacklists::create($blacklist);
             }
+
+
+            DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+            DB::table('block_sender_id')->truncate();
+            DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+
+            $block_sender_id = [
+                [
+                    'sender_id' => 'Police',
+                    'reason'    => 'SPAMMING',
+                ],
+                [
+                    'sender_id' => 'Ambulance',
+                    'reason'    => 'SPAMMING',
+                ],
+                [
+                    'sender_id' => 'FireBrigade',
+                    'reason'    => 'SPAMMING',
+                ],
+                [
+                    'sender_id' => 'GOVT',
+                    'reason'    => 'SPAMMING',
+                ],
+                [
+                    'sender_id' => 'NYPD',
+                    'reason'    => 'SPAMMING',
+                ],
+                [
+                    'sender_id' => 'PayPal',
+                    'reason'    => '',
+                ],
+            ];
+
+            foreach ($block_sender_id as $block) {
+                BlockSenderId::create($block);
+            }
+
 
             DB::statement('SET FOREIGN_KEY_CHECKS=0;');
             DB::table('currencies')->truncate();
@@ -1449,7 +1511,7 @@
                     'frequency_amount'     => 1,
                     'frequency_unit'       => 'month',
                     'is_popular'           => true,
-                    'options'              => '{"sms_max":"6000","list_max":"-1","subscriber_max":"-1","subscriber_per_list_max":"5000","segment_per_list_max":"3","billing_cycle":"monthly","sending_limit":"50000_per_hour","sending_quota":"600","sending_quota_time":"1","sending_quota_time_unit":"minute","max_process":"1","list_import":"yes","list_export":"yes","api_access":"yes","create_sub_account":"yes","delete_sms_history":"yes","add_previous_balance":"yes","sender_id_verification":"yes","send_spam_message":"no"}',
+                    'options'              => '{"sms_max":"6000","list_max":"-1","subscriber_max":"-1","subscriber_per_list_max":"5000","segment_per_list_max":"3","billing_cycle":"monthly","sending_limit":"50000_per_hour","sending_quota":"600","sending_quota_time":"1","sending_quota_time_unit":"minute","max_process":"1","list_import":"yes","list_export":"yes","api_access":"yes","create_sub_account":"yes","delete_sms_history":"yes","add_previous_balance":"yes","sender_id_verification":"no","send_spam_message":"no"}',
                     'status'               => true,
                     'tax_billing_required' => true,
                 ],
@@ -1607,7 +1669,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"2","receive_voice_sms":"1","mms_sms":"3","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"2","receive_voice_sms":"1","mms_sms":"3","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1622,7 +1684,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 87,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","mms":"true","whatsapp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1637,7 +1699,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 29,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1652,7 +1714,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 27,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1667,7 +1729,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 29,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1682,7 +1744,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 27,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1697,7 +1759,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1712,7 +1774,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1727,7 +1789,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 29,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1742,7 +1804,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1759,7 +1821,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"2","receive_voice_sms":"1","mms_sms":"3","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"2","receive_voice_sms":"1","mms_sms":"3","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1774,7 +1836,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 87,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1789,7 +1851,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 27,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1804,7 +1866,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 29,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1819,7 +1881,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1834,7 +1896,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 29,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1849,7 +1911,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0","plain":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1866,7 +1928,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"0","receive_plain_sms":"0","voice_sms":"0","receive_voice_sms":"0","mms_sms":"3","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"0","receive_plain_sms":"0","voice_sms":"0","receive_voice_sms":"0","mms_sms":"3","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1881,7 +1943,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 87,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1896,7 +1958,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 27,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1911,7 +1973,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 29,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1926,7 +1988,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1941,7 +2003,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 29,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"1","receive_voice_sms":"1","mms_sms":"1","receive_mms_sms":"1","whatsapp_sms":"1","receive_whatsapp_sms":"1","viber_sms":"1","receive_viber_sms":"1","otp_sms":"1","receive_otp_sms":"1","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1956,7 +2018,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -1973,7 +2035,7 @@
                     'viber_sending_server'    => 30,
                     'otp_sending_server'      => 86,
                     'status'                  => true,
-                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0"}',
+                    'options'                 => '{"plain_sms":"1","receive_plain_sms":"1","voice_sms":"0","receive_voice_sms":"0","mms_sms":"0","receive_mms_sms":"0","whatsapp_sms":"0","receive_whatsapp_sms":"0","viber_sms":"0","receive_viber_sms":"0","otp_sms":"0","receive_otp_sms":"0","plain":"true","voice":"true","mms":"true","whatsapp":"true","viber":"true","otp":"true"}',
                     'created_at'              => now(),
                     'updated_at'              => now(),
                 ],
@@ -2124,6 +2186,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Apple',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2137,6 +2201,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for keyword CR7',
                     'transaction_id' => 'pi_1Id6n9Jer' . uniqid(),
@@ -2150,6 +2216,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for keyword MESSI10',
                     'transaction_id' => 'pi_1Id6n9Jer' . uniqid(),
@@ -2163,6 +2231,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 500,
+                    'tax'            => 0,
+                    'total_amount'   => 500,
                     'type'           => 'subscription',
                     'description'    => 'Payment for subscription Premium',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2176,6 +2246,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 500,
+                    'tax'            => 0,
+                    'total_amount'   => 500,
                     'type'           => 'subscription',
                     'description'    => 'Payment for subscription Standard',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2189,6 +2261,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'number',
                     'description'    => 'Payment for number',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2202,6 +2276,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Info',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2215,6 +2291,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for Keyword Apple',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2228,6 +2306,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Codeglen',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2241,6 +2321,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID USMS',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2254,6 +2336,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID SHAMIM',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2267,6 +2351,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'number',
                     'description'    => 'Payment for Number 88014754789',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2283,6 +2369,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Apple',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2296,6 +2384,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for keyword CR7',
                     'transaction_id' => 'pi_1Id6n9Jer' . uniqid(),
@@ -2309,6 +2399,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for keyword MESSI10',
                     'transaction_id' => 'pi_1Id6n9Jer' . uniqid(),
@@ -2322,6 +2414,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 500,
+                    'tax'            => 0,
+                    'total_amount'   => 500,
                     'type'           => 'subscription',
                     'description'    => 'Payment for subscription Premium',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2335,6 +2429,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 500,
+                    'tax'            => 0,
+                    'total_amount'   => 500,
                     'type'           => 'subscription',
                     'description'    => 'Payment for subscription Standard',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2348,6 +2444,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'number',
                     'description'    => 'Payment for number',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2361,6 +2459,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Info',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2374,6 +2474,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for Keyword Apple',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2387,6 +2489,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Codeglen',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2400,6 +2504,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID USMS',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2413,6 +2519,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID SHAMIM',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2426,6 +2534,8 @@
                     'currency_id'    => 1,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'number',
                     'description'    => 'Payment for Number 88014754789',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2442,6 +2552,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Apple',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2455,6 +2567,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for keyword CR7',
                     'transaction_id' => 'pi_1Id6n9Jer' . uniqid(),
@@ -2468,6 +2582,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for keyword MESSI10',
                     'transaction_id' => 'pi_1Id6n9Jer' . uniqid(),
@@ -2481,6 +2597,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 500,
+                    'tax'            => 0,
+                    'total_amount'   => 500,
                     'type'           => 'subscription',
                     'description'    => 'Payment for subscription Premium',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2494,6 +2612,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 500,
+                    'tax'            => 0,
+                    'total_amount'   => 500,
                     'type'           => 'subscription',
                     'description'    => 'Payment for subscription Standard',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2507,6 +2627,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'number',
                     'description'    => 'Payment for number',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2520,6 +2642,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Info',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2533,6 +2657,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'keyword',
                     'description'    => 'Payment for Keyword Apple',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2546,6 +2672,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID Codeglen',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2559,6 +2687,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID USMS',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2572,6 +2702,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'senderid',
                     'description'    => 'Payment for Sender ID SHAMIM',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2585,6 +2717,8 @@
                     'currency_id'    => 10,
                     'payment_method' => 3,
                     'amount'         => 50,
+                    'tax'            => 0,
+                    'total_amount'   => 50,
                     'type'           => 'number',
                     'description'    => 'Payment for Number 88014754789',
                     'transaction_id' => 'pi_1Id6n9JerTkfRDz2sMhOqnNS',
@@ -2749,6 +2883,7 @@
                 (new ContactGroups)->create($group);
             }
 
+            $factory      = Factory::create();
             $data         = [];
             $customer_ids = [1, 3, 4];
             for ($i = 0; $i < 95; $i++) {
@@ -2769,8 +2904,6 @@
                         'group_id'    => $group_id,
                         'phone'       => $number,
                         'status'      => 'subscribe',
-                        'created_at'  => Carbon::now(),
-                        'updated_at'  => Carbon::now(),
                     ];
                 }
             }
@@ -2794,8 +2927,6 @@
                         'group_id'    => $group_id,
                         'phone'       => $number,
                         'status'      => 'unsubscribe',
-                        'created_at'  => Carbon::now(),
-                        'updated_at'  => Carbon::now(),
                     ];
                 }
             }
@@ -2820,8 +2951,6 @@
                         'group_id'    => $group_id,
                         'phone'       => $number,
                         'status'      => 'subscribe',
-                        'created_at'  => Carbon::now(),
-                        'updated_at'  => Carbon::now(),
                     ];
                 }
 
@@ -2845,8 +2974,6 @@
                         'group_id'    => $group_id,
                         'phone'       => $number,
                         'status'      => 'subscribe',
-                        'created_at'  => Carbon::now(),
-                        'updated_at'  => Carbon::now(),
                     ];
                 }
             }
@@ -2870,13 +2997,18 @@
                         'group_id'    => $group_id,
                         'phone'       => $number,
                         'status'      => 'unsubscribe',
-                        'created_at'  => Carbon::now(),
-                        'updated_at'  => Carbon::now(),
                     ];
                 }
             }
 
-            Contacts::insert($data);
+            foreach ($data as $row) {
+                $subscriber = Contacts::create($row);
+                $subscriber->updateFields([
+                    "PHONE"      => $row['phone'],
+                    "FIRST_NAME" => $factory->firstName,
+                    "LAST_NAME"  => $factory->lastName,
+                ]);
+            }
 
             //sms template
             DB::statement('SET FOREIGN_KEY_CHECKS=0;');
@@ -2892,7 +3024,7 @@
                 [
                     'user_id' => 1,
                     'name'    => 'Greeting',
-                    'message' => 'Hi {FIRST_NAME}, welcome to {COMPANY}',
+                    'message' => 'Hi {FIRST_NAME} {LAST_NAME}, welcome to Codeglen',
                 ],
 
                 /*Customer ID 3*/
@@ -2904,7 +3036,7 @@
                 [
                     'user_id' => 3,
                     'name'    => 'Welcome',
-                    'message' => 'Hi {FIRST_NAME}, welcome to {COMPANY}',
+                    'message' => 'Hi {FIRST_NAME} {LAST_NAME}, welcome to Codeglen',
                 ],
 
                 /*Customer ID 4*/
@@ -2921,7 +3053,7 @@
                     'user_id'         => 4,
                     'name'            => 'Hello',
                     'sender_id'       => '8801821970168',
-                    'message'         => 'Hi {FIRST_NAME}, welcome to {COMPANY}',
+                    'message'         => 'Hi {FIRST_NAME} {LAST_NAME}, welcome to Codeglen',
                     'dlt_template_id' => 'template123Hello',
                     'dlt_category'    => 'transactional',
                     'approved'        => 'approved',
@@ -3103,7 +3235,7 @@
                                 'sms_type'          => $campaign['sms_type'],
                                 'status'            => 'Delivered',
                                 'customer_status'   => 'Delivered',
-                                'send_by'           => 'from',
+                                'direction'         => Reports::DIRECTION_OUTGOING,
                                 'campaign_id'       => $getData,
                                 'cost'              => 1,
                                 'sms_count'         => 1,
@@ -3131,7 +3263,7 @@
                                 'sms_type'          => $campaign['sms_type'],
                                 'status'            => 'Delivered',
                                 'customer_status'   => 'Delivered',
-                                'send_by'           => 'from',
+                                'direction'         => Reports::DIRECTION_OUTGOING,
                                 'campaign_id'       => $getData,
                                 'cost'              => 1,
                                 'sms_count'         => 1,
@@ -3278,7 +3410,7 @@
                                 'sms_type'          => $campaign['sms_type'],
                                 'status'            => 'Delivered',
                                 'customer_status'   => 'Delivered',
-                                'send_by'           => 'from',
+                                'direction'         => Reports::DIRECTION_OUTGOING,
                                 'campaign_id'       => $getData,
                                 'cost'              => 1,
                                 'sms_count'         => 1,
@@ -3306,7 +3438,7 @@
                                 'sms_type'          => $campaign['sms_type'],
                                 'status'            => 'Delivered',
                                 'customer_status'   => 'Delivered',
-                                'send_by'           => 'from',
+                                'direction'         => Reports::DIRECTION_OUTGOING,
                                 'campaign_id'       => $getData,
                                 'cost'              => 1,
                                 'sms_count'         => 1,
@@ -3482,7 +3614,7 @@
                                 'sms_type'          => $campaign['sms_type'],
                                 'status'            => 'Delivered',
                                 'customer_status'   => 'Delivered',
-                                'send_by'           => 'from',
+                                'direction'         => Reports::DIRECTION_OUTGOING,
                                 'campaign_id'       => $getData,
                                 'cost'              => 1,
                                 'sms_count'         => 1,
@@ -3510,7 +3642,7 @@
                                 'sms_type'          => $campaign['sms_type'],
                                 'status'            => 'Delivered',
                                 'customer_status'   => 'Delivered',
-                                'send_by'           => 'from',
+                                'direction'         => Reports::DIRECTION_OUTGOING,
                                 'campaign_id'       => $getData,
                                 'cost'              => 1,
                                 'sms_count'         => 1,
@@ -3605,7 +3737,7 @@
                     'message'           => $render_message,
                     'sms_type'          => 'plain',
                     'status'            => 'Delivered',
-                    'send_by'           => 'to',
+                    'direction'         => Reports::DIRECTION_INCOMING,
                     'automation_id'     => 1,
                     'cost'              => 1,
                     'sms_count'         => 1,
@@ -3714,7 +3846,7 @@
                     'message'           => $render_message,
                     'sms_type'          => 'plain',
                     'status'            => 'Delivered',
-                    'send_by'           => 'to',
+                    'direction'         => Reports::DIRECTION_INCOMING,
                     'automation_id'     => 3,
                     'cost'              => 1,
                     'sms_count'         => 1,
@@ -3758,222 +3890,9 @@
             DB::table('chat_boxes')->truncate();
             DB::statement('SET FOREIGN_KEY_CHECKS=1;');
 
-            $chat_box = [
-                [
-                    'user_id'           => 1,
-                    'from'              => '8801526970168',
-                    'to'                => '8801721970168',
-                    'notification'      => '1',
-                    'sending_server_id' => '1',
-                    'reply_by_customer' => true,
-                ],
-                [
-                    'user_id'           => 1,
-                    'from'              => '8801526970168',
-                    'to'                => '8801621970168',
-                    'notification'      => '0',
-                    'sending_server_id' => '1',
-                    'reply_by_customer' => true,
-                ],
-                [
-                    'user_id'           => 3,
-                    'from'              => '8801921970168',
-                    'to'                => '8801721970168',
-                    'notification'      => '1',
-                    'sending_server_id' => '1',
-                    'reply_by_customer' => true,
-                ],
-                [
-                    'user_id'           => 3,
-                    'from'              => '8801921970168',
-                    'to'                => '8801621970168',
-                    'notification'      => '0',
-                    'sending_server_id' => '1',
-                    'reply_by_customer' => true,
-                ],
-            ];
 
-            foreach ($chat_box as $chat) {
-                ChatBox::create($chat);
-            }
-
-            $chat_messages = [
-                [
-                    'box_id'            => 1,
-                    'message'           => 'test message',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => 'another test message',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => 'another test message reply',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 1,
-                    'message'           => 'test message',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 1,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 2,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-
-                /*Customer ID 3*/
-
-                [
-                    'box_id'            => 3,
-                    'message'           => 'test message',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => 'another test message',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => 'another test message reply',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 3,
-                    'message'           => 'test message',
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 3,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'to',
-                    'sending_server_id' => 219,
-                ],
-                [
-                    'box_id'            => 4,
-                    'message'           => $factory->text(120),
-                    'sms_type'          => 'sms',
-                    'send_by'           => 'from',
-                    'sending_server_id' => 219,
-                ],
-            ];
-
-            foreach ($chat_messages as $message) {
-                ChatBoxMessage::create($message);
-            }
+            $chatbox = new ChatBoxSeeder();
+            $chatbox->run();
 
             DB::statement('SET FOREIGN_KEY_CHECKS=0;');
             DB::table('notifications')->truncate();
@@ -4074,7 +3993,7 @@
             $reportsDataCustom = [];
 
             foreach ($customer_ids as $customer_id) {
-                $sendBy    = collect(['to', 'from']);
+                $direction = collect(['incoming', 'outgoing']);
                 $smsTypes  = collect(['plain', 'mms', 'voice', 'viber', 'whatsapp', 'otp']);
                 $senderIds = collect(['CoderPixel', 'Codeglen', 'DLT']);
 
@@ -4089,7 +4008,7 @@
                         'sms_type'          => $smsTypes->random(),
                         'status'            => $status->random(),
                         'customer_status'   => $status->random(),
-                        'send_by'           => $sendBy->random(),
+                        'direction'         => $direction->random(),
                         'sms_count'         => 1,
                         'cost'              => 1,
                         'sending_server_id' => 219,

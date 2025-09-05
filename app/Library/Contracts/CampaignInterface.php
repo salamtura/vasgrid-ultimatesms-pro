@@ -1,53 +1,50 @@
 <?php
 
+    namespace App\Library\Contracts;
 
-namespace App\Library\Contracts;
+    use Closure;
 
+    interface CampaignInterface
+    {
+        // Operation
+        public function execute();
 
-use Closure;
+        public function run();
 
-interface CampaignInterface
-{
+        public function pause();
 
-    // Operation
-    public function execute();
+        public function resume();
 
-    public function run();
+        public function loadDeliveryJobsByIds(Closure $callback, int $page, array $listOfIds);
+        public function loadBulkDeliveryJobsByIds(Closure $callback, int $page, array $listOfIds);
 
-    public function pause();
+        // Set status
+        public function setDone();
 
-    public function resume();
+        public function setQueued();
 
-    public function loadDeliveryJobs(Closure $callback, int $loadLimit = null);
+        public function setSending();
 
-    // Set status
-    public function setDone();
+        public function setScheduled();
 
-    public function setQueuing();
+        public function setPaused();
 
-    public function setQueued();
+        public function setError($error = null);
 
-    public function setSending();
+        // Check status
+        public function isQueued();
 
-    public function setScheduled();
+        public function isSending();
 
-    public function setPaused();
+        public function isDone();
 
-    public function setError($error = null);
+        public function isPaused();
 
-    // Check status
-    public function isQueued();
+        public function isError();
 
-    public function isSending();
+        // MISC
+        public function extractErrorMessage();
 
-    public function isDone();
+        public static function checkAndExecuteScheduledCampaigns();
 
-    public function isPaused();
-
-    public function isError();
-
-    // MISC
-    public function extractErrorMessage();
-
-    public static function checkAndExecuteScheduledCampaigns();
-}
+    }

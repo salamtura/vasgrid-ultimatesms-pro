@@ -27,6 +27,10 @@
     {
         use HasUid;
 
+        const DIRECTION_OUTGOING = 'outgoing';
+        const DIRECTION_INCOMING = 'incoming';
+        const DIRECTION_API      = 'api';
+
         protected $fillable = [
             'user_id',
             'campaign_id',
@@ -38,7 +42,7 @@
             'sms_type',
             'status',
             'customer_status',
-            'send_by',
+            'direction',
             'cost',
             'api_key',
             'sending_server_id',
@@ -128,19 +132,19 @@
          *
          * @return string
          */
-        public function getSendBy(): string
+        public function getDirection(): string
         {
-            $sms_type = $this->send_by;
+            $sms_type = $this->direction;
 
-            if ($sms_type == 'from') {
+            if ($sms_type == Reports::DIRECTION_OUTGOING) {
                 return '<span class="badge bg-primary text-uppercase mr-1 mb-1">' . __('locale.labels.outgoing') . '</span>';
             }
 
-            if ($sms_type == 'to') {
+            if ($sms_type == Reports::DIRECTION_INCOMING) {
                 return '<span class="badge bg-success text-uppercase mr-1 mb-1">' . __('locale.labels.incoming') . '</span>';
             }
 
-            if ($sms_type == 'api') {
+            if ($sms_type == Reports::DIRECTION_API) {
                 return '<span class="badge bg-info text-uppercase mr-1 mb-1">' . __('locale.labels.api') . '</span>';
             }
 
@@ -196,11 +200,11 @@
         {
 
             if (config('app.stage') == 'demo' && $direction == 0) {
-                $direction = 'from';
+                $direction = Reports::DIRECTION_OUTGOING;
             }
 
             if ($direction && $direction !== '0') {
-                return $query->where('send_by', $direction);
+                return $query->where('direction', $direction);
             }
 
             return $query;

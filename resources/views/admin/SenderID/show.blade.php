@@ -58,7 +58,7 @@
                                                 <select class="form-select" name="status" id="status">
                                                     <option value="active" {{ isset($senderid->status) && $senderid->status == 'active' ? 'selected' : null }}>{{ __('locale.labels.active') }}</option>
                                                     <option value="payment_required" {{ isset($senderid->status) && $senderid->status == 'payment_required' ? 'selected' : null }}>{{ __('locale.labels.payment_required') }}</option>
-                                                    <option value="block" {{ isset($senderid->status) && $senderid->status == 'block' ? 'selected' : null }}>{{ __('locale.labels.block')}} </option>
+                                                    <option value="block" {{ isset($senderid->status) && $senderid->status == 'block' ? 'selected' : null }}>{{ __('locale.buttons.block')}} </option>
                                                 </select>
                                                 @error('status')
                                                 <p><small class="text-danger">{{ $message }}</small></p>
@@ -87,10 +87,9 @@
                                                 <label for="billing_cycle"
                                                        class="form-label required">{{__('locale.plans.billing_cycle')}}</label>
                                                 <select class="form-select" id="billing_cycle" name="billing_cycle">
-                                                    <option value="daily" {{ $senderid->billing_cycle == 'daily' ? 'selected': null }}> {{__('locale.labels.daily')}}</option>
-                                                    <option value="monthly" {{ $senderid->billing_cycle == 'monthly' ? 'selected': null }}>  {{__('locale.labels.monthly')}}</option>
-                                                    <option value="yearly" {{ $senderid->billing_cycle == 'yearly' ? 'selected': null }}>  {{__('locale.labels.yearly')}}</option>
-                                                    <option value="custom" {{ $senderid->billing_cycle == 'custom' ? 'selected': null }}>  {{__('locale.labels.custom')}}</option>
+                                                    @foreach (\App\Enums\BillingCycleEnum::getAllValues() as $cycle)
+                                                        <option value="{{ $cycle }}" {{ $senderid->billing_cycle == $cycle ? 'selected': null }}> {{__('locale.labels.'.$cycle)}}</option>
+                                                    @endforeach
                                                 </select>
                                             </div>
                                             @error('billing_cycle')
@@ -201,7 +200,7 @@
                                                         <input type="text" id="entity_id"
                                                                class="form-control @error('entity_id') is-invalid @enderror"
                                                                value="{{ $senderid->entity_id }}" name="entity_id"
-                                                                placeholder="{{__('locale.labels.required')}}">
+                                                               placeholder="{{__('locale.labels.required')}}">
                                                         @error('entity_id')
                                                         <div class="invalid-feedback">
                                                             {{ $message }}

@@ -15,29 +15,26 @@ class LarapexChart
     |
     */
 
-    public string $id;
-    protected string $title = '';
-    protected string $subtitle = '';
-    protected string $subtitlePosition = 'left';
-    protected string $type = 'donut';
-    protected array $labels = [];
-    protected string $fontFamily;
-    protected string $foreColor;
-    protected string $dataset = '';
-    protected int $height = 500;
-    protected int|string $width = '100%';
-    protected string $colors;
-    protected string $horizontal;
-    protected string $xAxis;
-    protected string $grid;
-    protected string $markers;
-    protected bool $stacked = false;
-    protected string $stroke = '';
-    protected string $toolbar;
-    protected string $zoom;
-    protected string $dataLabels;
-    protected string $sparkline;
-    private string $chartLetters = 'abcdefghijklmnopqrstuvwxyz';
+    public $id;
+    protected $title;
+    protected $subtitle;
+    protected $subtitlePosition;
+    protected $type = 'donut';
+    protected $labels;
+    protected $fontFamily;
+    protected $dataset;
+    protected $height = 500;
+    protected $width;
+    protected $colors;
+    protected $horizontal;
+    protected $xAxis;
+    protected $grid;
+    protected $markers;
+    protected $stroke;
+    protected $toolbar;
+    protected $zoom;
+    protected $dataLabels;
+    private $chartLetters = 'abcdefghijklmnopqrstuvwxyz';
 
     /*
     |--------------------------------------------------------------------------
@@ -56,9 +53,7 @@ class LarapexChart
         $this->toolbar = json_encode(['show' => false]);
         $this->zoom = json_encode(['enabled' => true]);
         $this->dataLabels = json_encode(['enabled' => false]);
-        $this->sparkline = json_encode(['enabled' => false]);
-        $this->fontFamily = config('larapex-charts.font_family');
-        $this->foreColor = config('larapex-charts.font_color');
+        return $this;
     }
 
     public function pieChart() :PieChart
@@ -135,13 +130,7 @@ class LarapexChart
 		return $this;
 	}
 
-    public function setFontColor($fontColor) :LarapexChart
-    {
-        $this->foreColor = $fontColor;
-        return $this;
-    }
-
-    public function setDataset(array $dataset): LarapexChart
+    public function setDataset($dataset): LarapexChart
     {
         $this->dataset = json_encode($dataset);
         return $this;
@@ -196,13 +185,17 @@ class LarapexChart
         return $this;
     }
 
-    public function setGrid($color = '#e5e5e5', $opacity = 0.1) :LarapexChart
+    public function setGrid($transparent = true, $color = '#e5e5e5', $opacity = 0.1) :LarapexChart
     {
+        if($transparent) {
+            $this->grid = json_encode(['show' => true]);
+            return $this;
+        }
+
         $this->grid = json_encode([
-            'show' => true,
             'row' => [
                 'colors' => [$color, 'transparent'],
-                'opacity' => $opacity,
+                'opacity' => $opacity ? $opacity : 0.5
             ],
         ]);
 
@@ -255,25 +248,17 @@ class LarapexChart
         return $this;
     }
 
-    public function setSparkline(bool $enabled = true): LarapexChart
-    {
-        $this->sparkline = json_encode(['enabled' => $enabled]);
-        return $this;
-    }
-
-    public function setStacked(bool $stacked = true): LarapexChart
-    {
-        $this->stacked = $stacked;
-        return $this;
-    }
-
     /*
     |--------------------------------------------------------------------------
     | Getters
     |--------------------------------------------------------------------------
     */
 
-    public function transformLabels(array $array): bool|string
+    /**
+     * @param array $array
+     * @return array|false|string
+     */
+    public function transformLabels(array $array)
     {
         $stringArray = array_filter($array, function($string){
             return "{$string}";
@@ -281,12 +266,18 @@ class LarapexChart
         return json_encode(['"' . implode('","', $stringArray) . '"']);
     }
 
-    public function container(): mixed
+    /**
+     * @return mixed
+     */
+    public function container()
     {
         return View::make('larapex-charts::chart.container', ['id' => $this->id()]);
     }
 
-    public function script(): mixed
+    /**
+     * @return mixed
+     */
+    public function script()
     {
         return View::make('larapex-charts::chart.script', ['chart' => $this]);
     }
@@ -296,51 +287,73 @@ class LarapexChart
         return 'https://cdn.jsdelivr.net/npm/apexcharts';
     }
 
-    public function id(): string
+    /**
+     * @return false|string
+     */
+    public function id()
     {
         return $this->id;
     }
 
-    public function title(): string
+    /**
+     * @return mixed
+     */
+    public function title()
     {
         return $this->title;
     }
 
-    public function subtitle(): string
+    /**
+     * @return mixed
+     */
+    public function subtitle()
     {
         return $this->subtitle;
     }
 
-    public function subtitlePosition(): string
+    /**
+     * @return mixed
+     */
+    public function subtitlePosition()
     {
         return $this->subtitlePosition;
     }
 
-    public function type(): string
+    /**
+     * @return string
+     */
+    public function type()
     {
         return $this->type;
     }
 
-	public function fontFamily(): string
-    {
+	/**
+	 * @return string
+	 */
+	public function fontFamily()
+	{
 		return $this->fontFamily;
 	}
 
-    public function foreColor(): string
-    {
-        return $this->foreColor;
-    }
-
-    public function labels(): array
+    /**
+     * @return mixed
+     */
+    public function labels()
     {
         return $this->labels;
     }
 
-    public function dataset(): string
+    /**
+     * @return mixed
+     */
+    public function dataset()
     {
         return $this->dataset;
     }
 
+    /**
+     * @return int
+     */
     public function height() :int
     {
         return $this->height;
@@ -348,83 +361,97 @@ class LarapexChart
 
     public function width() :string
     {
-        return $this->width;
+        return $this->width ? $this->width : '100%';
     }
 
-    public function colors(): bool|string
+    /**
+     * @return false|string
+     */
+    public function colors()
     {
         return $this->colors;
     }
 
-    public function horizontal(): bool|string
+    /**
+     * @return false|string
+     */
+    public function horizontal()
     {
         return $this->horizontal;
     }
 
-    public function xAxis(): string
+    /**
+     * @return mixed
+     */
+    public function xAxis()
     {
         return $this->xAxis;
     }
 
-    public function grid(): bool|string
+    /**
+     * @return false|string
+     */
+    public function grid()
     {
         return $this->grid;
     }
 
-    public function markers(): bool|string
+    /**
+     * @return false|string
+     */
+    public function markers()
     {
         return $this->markers;
     }
 
-    public function stroke(): string
+    /**
+     * @return mixed
+     */
+    public function stroke()
     {
         return $this->stroke;
     }
 
-    public function toolbar(): bool|string
+    /**
+     * @return true|boolean
+     */
+    public function toolbar()
     {
         return $this->toolbar;
     }
 
-    public function zoom(): bool|string
+    /**
+     * @return true|boolean
+     */
+    public function zoom()
     {
         return $this->zoom;
     }
 
-    public function dataLabels(): bool|string
+    /**
+     * @return true|boolean
+     */
+    public function dataLabels()
     {
         return $this->dataLabels;
     }
 
-    public function sparkline(): bool|string
-    {
-        return $this->sparkline;
-    }
-
-    public function stacked(): bool
-    {
-        return $this->stacked;
-    }
-
     /*
     |--------------------------------------------------------------------------
-    | JSON Options Builder
+    | JSON Helper
     |--------------------------------------------------------------------------
     */
 
-    public function toJson(): \Illuminate\Http\JsonResponse
+    public function toJson()
     {
         $options = [
             'chart' => [
                 'type' => $this->type(),
                 'height' => $this->height(),
                 'width' => $this->width(),
+				'fontFamily' => $this->fontFamily(),
                 'toolbar' => json_decode($this->toolbar()),
                 'zoom' => json_decode($this->zoom()),
-                'fontFamily' => json_decode($this->fontFamily()),
-                'foreColor' => $this->foreColor(),
-                'sparkline' => $this->sparkline(),
-                'stacked' => $this->stacked(),
             ],
             'plotOptions' => [
                 'bar' => json_decode($this->horizontal()),
@@ -460,23 +487,14 @@ class LarapexChart
         ]);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Vue Options Builder
-    |--------------------------------------------------------------------------
-    */
-
     public function toVue() :array
     {
         $options = [
             'chart' => [
                 'height' => $this->height(),
                 'toolbar' => json_decode($this->toolbar()),
+				'fontFamily' => $this->fontFamily(),
                 'zoom' => json_decode($this->zoom()),
-                'fontFamily' => json_decode($this->fontFamily()),
-                'foreColor' => $this->foreColor(),
-                'sparkline' => json_decode($this->sparkline()),
-                'stacked' => $this->stacked(),
             ],
             'plotOptions' => [
                 'bar' => json_decode($this->horizontal()),
@@ -513,4 +531,5 @@ class LarapexChart
             'series' => json_decode($this->dataset()),
         ];
     }
+
 }

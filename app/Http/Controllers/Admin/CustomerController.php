@@ -6,6 +6,8 @@
     use App\Http\Requests\Customer\AddSendingServerRequest;
     use App\Http\Requests\Customer\AddUnitRequest;
     use App\Http\Requests\Customer\DeleteSendingServerRequest;
+    use App\Http\Requests\Customer\DltEntityIdRequest;
+    use App\Http\Requests\Customer\DltTelemarketerIdRequest;
     use App\Http\Requests\Customer\PermissionRequest;
     use App\Http\Requests\Customer\StoreCustomerRequest;
     use App\Http\Requests\Customer\UpdateAvatarRequest;
@@ -13,6 +15,7 @@
     use App\Http\Requests\Customer\UpdateInformationRequest;
     use App\Http\Requests\Plan\AddCoverageRequest;
     use App\Http\Requests\Plan\UpdateCoverageRequest;
+    use App\Library\StringHelper;
     use App\Library\Tool;
     use App\Models\Announcements;
     use App\Models\Blacklists;
@@ -37,6 +40,7 @@
     use App\Models\Templates;
     use App\Models\User;
     use App\Repositories\Contracts\CustomerRepository;
+    use App\Rules\ExcelRule;
     use Exception;
     use Generator;
     use Illuminate\Auth\Access\AuthorizationException;
@@ -46,6 +50,8 @@
     use Illuminate\Http\JsonResponse;
     use Illuminate\Http\RedirectResponse;
     use Illuminate\Http\Request;
+    use Illuminate\Support\Facades\Auth;
+    use Illuminate\Support\Facades\Validator;
     use Illuminate\View\View;
     use Intervention\Image\Exception\NotReadableException;
     use Intervention\Image\Facades\Image;
@@ -56,6 +62,7 @@
     use OpenSpout\Writer\Exception\WriterNotOpenedException;
     use Rap2hpoutre\FastExcel\FastExcel;
     use Symfony\Component\HttpFoundation\BinaryFileResponse;
+    use Throwable;
 
     class CustomerController extends AdminBaseController
     {
@@ -84,8 +91,9 @@
             ];
 
             $customer_stats = $this->customers->getCustomerStats();
+            $currentJob = Auth::user()->importJobs()->first();
 
-            return view('admin.customer.index', compact('breadcrumbs', 'customer_stats'));
+            return view('admin.customer.index', compact('breadcrumbs', 'customer_stats', 'currentJob'));
 
         }
 
@@ -96,135 +104,103 @@
          * @throws AuthorizationException
          */
         #[NoReturn]
-        public function search(Request $request): void
+        public function search(Request $request): JsonResponse
         {
-
             $this->authorize('view customer');
 
             $columns = [
                 0 => 'responsive_id',
                 1 => 'uid',
                 2 => 'uid',
-                3 => 'name',
-                4 => 'subscription',
-                5 => 'status',
-                6 => 'actions',
+                3 => 'first_name',
+                4 => 'parent',
+                5 => 'subscription',
+                6 => 'status',
+                7 => 'actions',
             ];
 
-            $totalData = User::where('is_customer', 1)->count();
+            $limit  = $request->input('length');
+            $start  = $request->input('start');
+            $order  = $columns[$request->input('order.0.column')] ?? 'uid';
+            $dir    = $request->input('order.0.dir') ?? 'asc';
+            $search = $request->input('search.value');
 
-            $totalFiltered = $totalData;
+            $query = User::with(['parent', 'customer'])
+                ->where('is_customer', 1);
 
-            $limit = $request->input('length');
-            $start = $request->input('start');
-            $order = $columns[$request->input('order.0.column')];
-            $dir   = $request->input('order.0.dir');
+            $totalData = $query->count();
 
-            if (empty($request->input('search.value'))) {
-                $users = User::where('is_customer', 1)->offset($start)
-                    ->limit($limit)
-                    ->orderBy($order, $dir)
-                    ->get();
-            } else {
-                $search = $request->input('search.value');
-
-                $users = User::where('is_customer', 1)->whereLike(['uid', 'first_name', 'last_name', 'status', 'email'], $search)
-                    ->offset($start)
-                    ->limit($limit)
-                    ->orderBy($order, $dir)
-                    ->get();
-
-                $totalFiltered = User::where('is_customer', 1)->whereLike(['uid', 'first_name', 'last_name', 'status', 'email'], $search)->count();
+            if ( ! empty($search)) {
+                $query->where(function ($q) use ($search) {
+                    $q->whereLike(['uid', 'first_name', 'last_name', 'status', 'email'], $search);
+                });
             }
 
-            $data = [];
-            if ( ! empty($users)) {
-                foreach ($users as $user) {
-                    $show              = route('admin.customers.show', $user->uid);
-                    $assign_plan       = route('admin.subscriptions.create', ['customer_id' => $user->id]);
-                    $assign_plan_label = __('locale.customer.assign_plan');
-                    $login_as_label    = __('locale.customer.login_as_customer');
-                    $edit              = __('locale.buttons.edit');
-                    $delete            = __('locale.buttons.delete');
+            $totalFiltered = $query->count();
 
-                    if ($user->status === true) {
-                        $status = 'checked';
-                    } else {
-                        $status = '';
-                    }
+            $users = $query->offset($start)
+                ->limit($limit)
+                ->orderBy($order, $dir)
+                ->get();
 
-                    if ($user->sms_unit === null) {
-                        $sms_unit = '--';
-                    } else if ($user->sms_unit == -1) {
-                        $sms_unit = __('locale.labels.unlimited');
-                    } else {
-                        $sms_unit = Tool::number_with_delimiter($user->sms_unit);
-                    }
+            $data = $users->map(function ($user) {
+                $super_user = $user->id === 1;
 
-                    if (isset($user->customer) && $user->customer->currentPlanName()) {
-                        $subscription = $user->customer->currentPlanName();
-                    } else {
-                        $subscription = __('locale.subscription.no_active_subscription');
-                    }
+                $sms_unit = match (true) {
+                    is_null($user->sms_unit) => '--',
+                    $user->sms_unit == -1 => __('locale.labels.unlimited'),
+                    default => Tool::number_with_delimiter($user->sms_unit),
+                };
 
-                    $super_user = true;
-                    if ($user->id != 1) {
-                        $super_user = false;
-                    }
+                $subscription = $user->customer?->currentPlanName() ?? __('locale.subscription.no_active_subscription');
 
-                    $nestedData['responsive_id'] = '';
-                    $nestedData['uid']           = $user->uid;
-                    $nestedData['avatar']        = route('admin.customers.avatar', $user->uid);
-                    $nestedData['email']         = $user->email;
-                    $nestedData['name']          = $user->first_name . ' ' . $user->last_name;
-                    $nestedData['created_at']    = __('locale.labels.created_at') . ': ' . Tool::formatDate($user->created_at);
+                $parentData = $user->parent
+                    ? [
+                        'parent'            => route('admin.customers.show', $user->parent->uid),
+                        'parent_avatar'     => route('admin.customers.avatar', $user->parent->uid),
+                        'parent_name'       => $user->parent->first_name . ' ' . $user->parent->last_name,
+                        'parent_email'      => $user->parent->email,
+                        'parent_created_at' => __('locale.labels.created_at') . ': ' . Tool::formatDate($user->parent->created_at),
+                    ]
+                    : array_fill_keys(['parent', 'parent_avatar', 'parent_name', 'parent_email', 'parent_created_at'], '--');
 
-                    $nestedData['subscription'] = "<div>
-                                                        <p class='text-bold-600'>$subscription </p>
-                                                   </div>";
-
-                    if ($super_user) {
-                        $nestedData['status'] = '--';
-                        $login_as             = '#';
-
-                    } else {
-                        $nestedData['status'] = "<div class='form-check form-switch form-check-primary'>
-                <input type='checkbox' class='form-check-input get_status' id='status_$user->uid' data-id='$user->uid' name='status' $status>
-                <label class='form-check-label' for='status_$user->uid'>
-                  <span class='switch-icon-left'><i data-feather='check'></i> </span>
-                  <span class='switch-icon-right'><i data-feather='x'></i> </span>
+                return [
+                    'responsive_id'     => '',
+                    'uid'               => $user->uid,
+                    'avatar'            => route('admin.customers.avatar', $user->uid),
+                    'email'             => $user->email,
+                    'name'              => "{$user->first_name} {$user->last_name}",
+                    'created_at'        => __('locale.labels.created_at') . ': ' . Tool::formatDate($user->created_at),
+                    'subscription'      => "<div><p class='text-bold-600'>{$subscription}</p></div>",
+                    'status'            => $super_user ? '--' : "<div class='form-check form-switch form-check-primary'>
+                <input type='checkbox' class='form-check-input get_status' id='status_{$user->uid}' data-id='{$user->uid}' name='status' " . ($user->status ? 'checked' : '') . ">
+                <label class='form-check-label' for='status_{$user->uid}'>
+                  <span class='switch-icon-left'><i data-feather='check'></i></span>
+                  <span class='switch-icon-right'><i data-feather='x'></i></span>
                 </label>
-              </div>";
-                        $login_as             = route('admin.customers.login_as', $user->uid);
-                    }
+              </div>",
+                    'sms_unit'          => $sms_unit,
+                    'assign_plan'       => route('admin.subscriptions.create', ['customer_id' => $user->id]),
+                    'assign_plan_label' => __('locale.customer.assign_plan'),
+                    'login_as'          => $super_user ? '#' : route('admin.customers.login_as', $user->uid),
+                    'login_as_label'    => __('locale.customer.login_as_customer'),
+                    'show'              => route('admin.customers.show', $user->uid),
+                    'show_label'        => __('locale.buttons.edit'),
+                    'delete'            => $user->uid,
+                    'delete_label'      => __('locale.buttons.delete'),
+                    'super_user'        => $super_user,
+                    ...$parentData,
+                ];
+            });
 
-                    $nestedData['sms_unit']          = $sms_unit;
-                    $nestedData['assign_plan']       = $assign_plan;
-                    $nestedData['assign_plan_label'] = $assign_plan_label;
-                    $nestedData['login_as']          = $login_as;
-                    $nestedData['login_as_label']    = $login_as_label;
-                    $nestedData['show']              = $show;
-                    $nestedData['show_label']        = $edit;
-                    $nestedData['delete']            = $user->uid;
-                    $nestedData['delete_label']      = $delete;
-                    $nestedData['super_user']        = $super_user;
-
-                    $data[] = $nestedData;
-
-                }
-            }
-
-            $json_data = [
+            return response()->json([
                 'draw'            => intval($request->input('draw')),
                 'recordsTotal'    => $totalData,
                 'recordsFiltered' => $totalFiltered,
                 'data'            => $data,
-            ];
-
-            echo json_encode($json_data);
-            exit();
-
+            ]);
         }
+
 
         /**
          * create new customer
@@ -586,6 +562,13 @@
             }
 
             $this->authorize('delete customer');
+
+            if ($customer->is_super_admin) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Super Admin cannot be deleted',
+                ]);
+            }
 
             PhoneNumbers::where('user_id', $customer->id)->update([
                 'status'  => 'available',
@@ -1182,6 +1165,154 @@
                     'message' => $exception->getMessage(),
                 ]);
             }
+        }
+
+        public function dltEntityId(User $customer, DltEntityIdRequest $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return redirect()->route('admin.customers.show', $customer->uid)->withInput(['tab' => 'usms_dlt_entity_id'])->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+
+            $customer->dlt_entity_id = $request->dlt_entity_id;
+            $customer->save();
+
+            return redirect()->route('admin.customers.show', $customer->uid)->withInput(['tab' => 'usms_dlt_entity_id'])->with([
+                'status'  => 'success',
+                'message' => 'DLT Entity ID was successfully updated',
+            ]);
+
+        }
+
+        public function dltTelemarketerId(User $customer, DltTelemarketerIdRequest $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return redirect()->route('admin.customers.show', $customer->uid)->withInput(['tab' => 'usms_telemarketer_id'])->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+
+            $customer->dlt_telemarketer_id = $request->dlt_telemarketer_id;
+            $customer->save();
+
+            return redirect()->route('admin.customers.show', $customer->uid)->withInput(['tab' => 'usms_telemarketer_id'])->with([
+                'status'  => 'success',
+                'message' => 'DLT Telemarketer ID was successfully updated',
+            ]);
+
+        }
+
+
+        /*Version 3.13*/
+
+        public function import(): View
+        {
+            $this->authorize('create customer');
+
+            $breadcrumbs = [
+                ['link' => url(config('app.admin_path') . '/dashboard'), 'name' => __('locale.menu.Dashboard')],
+                ['link' => url(config('app.admin_path') . '/dashboard'), 'name' => __('locale.menu.Customer')],
+                ['name' => __('locale.customer.import_customers')],
+            ];
+
+            return view('admin.customer.import', compact('breadcrumbs'));
+
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function importPost(Request $request)
+        {
+            $this->authorize('create customer');
+
+
+            $validator = Validator::make($request->all(), [
+                'import_file' => ['required', 'file', 'max:' . (config('app.stage') == 'demo' ? 5 : 500000), new ExcelRule($request->file('import_file'))],
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => $validator->errors()->first(),
+                ]);
+            }
+
+
+            $filepath = Auth::user()->uploadCsv($request->file('import_file'));
+
+            // Redirect to my lists page
+            return response()->json([
+                'status'     => 'success',
+                'message'    => __('locale.filezone.csv_uploaded'),
+                'mappingUrl' => route('admin.customers.import-mapping', [
+                    'filepath' => $filepath,
+                ]),
+            ]);
+
+        }
+
+        public function downloadCustomerSampleFile(): BinaryFileResponse
+        {
+            return response()->download(storage_path('app/import_customer_file_demo.csv'));
+        }
+
+
+        /**
+         * @throws Exception
+         */
+        public function importMapping(Request $request): JsonResponse
+        {
+            $this->authorize('create customer');
+
+            $filepath = $request->filepath;
+
+            // 🧼 Force BOM cleaning before reading
+            StringHelper::checkAndRemoveUTF8BOM($filepath);
+
+            try {
+                [$headers, $total, $results] = Auth::user()->readCsv($filepath);
+            } catch (Throwable $e) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => $e->getMessage(),
+                ], 404);
+            }
+
+            $view = \Illuminate\Support\Facades\View::make('admin.customer.import.mapping', [
+                'headers'  => $headers,
+                'filepath' => $filepath,
+            ])->render();
+
+            return response()->json(['html' => $view]);
+        }
+
+        public function importRun(Request $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            $job = Auth::user()->dispatchImportJob($request->filepath, $request->input('mapping'));
+
+            return response()->json([
+                'status'      => 'success',
+                'job_uid'     => $job->uid,
+                'redirectUrl' => route('admin.customers.index'),
+                'message'     => __('locale.customer.customers_successfully_imported_in_background'),
+            ]);
+
         }
 
     }

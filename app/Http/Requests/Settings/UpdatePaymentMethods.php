@@ -220,6 +220,13 @@
                     $rules['environment']      = 'required';
                     break;
 
+                case PaymentMethods::TYPE_NOWPAYMENTS:
+                    $rules['api_key']        = 'required|string';
+                    $rules['public_key']     = 'required|string';
+                    $rules['ipn_secret_key'] = 'required|string';
+                    $rules['payment_url']    = 'required|url';
+                    break;
+
                 case PaymentMethods::TYPE_CASH:
                     $rules['payment_details']      = 'required';
                     $rules['payment_confirmation'] = 'required';

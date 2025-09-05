@@ -266,7 +266,7 @@
             }
 
 
-            $currentTime = new DateTime(null, new DateTimeZone(Auth::user()->timezone));
+            $currentTime = new DateTime('now', new DateTimeZone(Auth::user()->timezone));
             $triggerTime = new DateTime($request->input('at'), new DateTimeZone(Auth::user()->timezone));
 
 

@@ -101,7 +101,7 @@
                 1  => 'uid',
                 2  => 'uid',
                 3  => 'created_at',
-                4  => 'send_by',
+                4  => 'direction',
                 5  => 'sms_type',
                 6  => 'from',
                 7  => 'to',
@@ -149,7 +149,7 @@
                     $nestedData['responsive_id']   = '';
                     $nestedData['uid']             = $report->uid;
                     $nestedData['created_at']      = $created_at;
-                    $nestedData['send_by']         = $report->getSendBy();
+                    $nestedData['direction']       = $report->getDirection();
                     $nestedData['sms_type']        = $report->getSMSType();
                     $nestedData['from']            = $report->from;
                     $nestedData['to']              = $report->to;
@@ -279,7 +279,7 @@
                 10 => 'status',
             ];
 
-            $totalData = Reports::where('user_id', auth()->user()->id)->where('send_by', 'to')->count();
+            $totalData = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_INCOMING)->count();
 
             $totalFiltered = $totalData;
 
@@ -289,20 +289,20 @@
             $dir   = $request->input('order.0.dir');
 
             if (empty($request->input('search.value'))) {
-                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('send_by', 'to')->offset($start)
+                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_INCOMING)->offset($start)
                     ->limit($limit)
                     ->orderBy($order, $dir)
                     ->get();
             } else {
                 $search = $request->input('search.value');
 
-                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('send_by', 'to')->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)
+                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_INCOMING)->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)
                     ->offset($start)
                     ->limit($limit)
                     ->orderBy($order, $dir)
                     ->get();
 
-                $totalFiltered = Reports::where('user_id', auth()->user()->id)->where('send_by', 'to')->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)->count();
+                $totalFiltered = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_INCOMING)->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)->count();
             }
 
             $data = [];
@@ -385,7 +385,7 @@
                 10 => 'status',
             ];
 
-            $totalData = Reports::where('user_id', auth()->user()->id)->where('send_by', 'from')->count();
+            $totalData = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_OUTGOING)->count();
 
             $totalFiltered = $totalData;
 
@@ -395,20 +395,20 @@
             $dir   = $request->input('order.0.dir');
 
             if (empty($request->input('search.value'))) {
-                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('send_by', 'from')->offset($start)
+                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_OUTGOING)->offset($start)
                     ->limit($limit)
                     ->orderBy($order, $dir)
                     ->get();
             } else {
                 $search = $request->input('search.value');
 
-                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('send_by', 'from')->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)
+                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_OUTGOING)->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)
                     ->offset($start)
                     ->limit($limit)
                     ->orderBy($order, $dir)
                     ->get();
 
-                $totalFiltered = Reports::where('user_id', auth()->user()->id)->where('send_by', 'from')->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)->count();
+                $totalFiltered = Reports::where('user_id', auth()->user()->id)->where('direction', Reports::DIRECTION_OUTGOING)->whereLike(['uid', 'sms_type', 'from', 'to', 'cost', 'status', 'created_at'], $search)->count();
             }
 
             $data = [];
@@ -1042,7 +1042,23 @@
     ')
                 ->first();
 
-            return view('customer.Campaigns.overview', compact('campaign', 'breadcrumbs', 'reportStatusCounts'));
+
+            $totalCount = $campaign->contactCount($campaign->cache);
+
+// Calculate the percentages for each status
+            $reportStatusPercentages = [
+                'enroute_percentage'     => $totalCount > 0 ? ($reportStatusCounts->enroute_count / $totalCount) * 100 : 0,
+                'delivered_percentage'   => $totalCount > 0 ? ($reportStatusCounts->delivered_count / $totalCount) * 100 : 0,
+                'expired_percentage'     => $totalCount > 0 ? ($reportStatusCounts->expired_count / $totalCount) * 100 : 0,
+                'undelivered_percentage' => $totalCount > 0 ? ($reportStatusCounts->undelivered_count / $totalCount) * 100 : 0,
+                'rejected_percentage'    => $totalCount > 0 ? ($reportStatusCounts->rejected_count / $totalCount) * 100 : 0,
+                'accepted_percentage'    => $totalCount > 0 ? ($reportStatusCounts->accepted_count / $totalCount) * 100 : 0,
+                'skipped_percentage'     => $totalCount > 0 ? ($reportStatusCounts->skipped_count / $totalCount) * 100 : 0,
+                'failed_percentage'      => $totalCount > 0 ? ($reportStatusCounts->failed_count / $totalCount) * 100 : 0,
+            ];
+
+
+            return view('customer.Campaigns.overview', compact('campaign', 'breadcrumbs', 'reportStatusCounts', 'reportStatusPercentages'));
         }
 
         /**
@@ -1058,14 +1074,15 @@
             $this->authorize('view_reports');
 
             $columns = [
-                0 => 'responsive_id',
-                1 => 'uid',
-                2 => 'uid',
-                3 => 'created_at',
-                6 => 'from',
-                7 => 'to',
-                8 => 'cost',
-                9 => 'customer_status',
+                0  => 'responsive_id',
+                1  => 'uid',
+                2  => 'uid',
+                3  => 'created_at',
+                6  => 'from',
+                7  => 'to',
+                8  => 'sms_count',
+                9  => 'cost',
+                10 => 'customer_status',
             ];
 
             $totalData = Reports::where('user_id', auth()->user()->id)->where('campaign_id', $campaign->id)->count();
@@ -1085,13 +1102,13 @@
             } else {
                 $search = $request->input('search.value');
 
-                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('campaign_id', $campaign->id)->whereLike(['uid', 'from', 'to', 'cost', 'customer_status', 'created_at'], $search)
+                $sms_reports = Reports::where('user_id', auth()->user()->id)->where('campaign_id', $campaign->id)->whereLike(['uid', 'from', 'to', 'cost', 'sms_count', 'customer_status', 'created_at'], $search)
                     ->offset($start)
                     ->limit($limit)
                     ->orderBy($order, $dir)
                     ->get();
 
-                $totalFiltered = Reports::where('user_id', auth()->user()->id)->where('campaign_id', $campaign->id)->whereLike(['uid', 'from', 'to', 'cost', 'customer_status', 'created_at'], $search)->count();
+                $totalFiltered = Reports::where('user_id', auth()->user()->id)->where('campaign_id', $campaign->id)->whereLike(['uid', 'from', 'to', 'cost', 'sms_count', 'customer_status', 'created_at'], $search)->count();
             }
 
             $data = [];
@@ -1112,6 +1129,7 @@
                     $nestedData['from']            = $report->from;
                     $nestedData['to']              = $report->to;
                     $nestedData['cost']            = $report->cost;
+                    $nestedData['sms_count']       = $report->sms_count;
                     $nestedData['customer_status'] = $report->customer_status;
                     $data[]                        = $nestedData;
 
@@ -1136,7 +1154,7 @@
                     yield $report;
                 }
             } else {
-                foreach (Reports::where('user_id', Auth::user()->id)->where('send_by', $type)->cursor() as $report) {
+                foreach (Reports::where('user_id', Auth::user()->id)->where('direction', $type)->cursor() as $report) {
                     yield $report;
                 }
             }
@@ -1158,7 +1176,7 @@
                     'media_url'       => $report->media_url,
                     'sms_type'        => $report->sms_type,
                     'customer_status' => $report->customer_status,
-                    'direction'       => $report->send_by,
+                    'direction'       => $report->direction,
                 ];
             });
         }
@@ -1206,12 +1224,12 @@
 
             yield from $reports->map(function ($report) {
 
-                if ($report->send_by == 'api') {
-                    $send_by = __('locale.labels.api');
-                } else if ($report->send_by == 'to') {
-                    $send_by = __('locale.labels.incoming');
+                if ($report->direction == Reports::DIRECTION_API) {
+                    $direction = __('locale.labels.api');
+                } else if ($report->direction == Reports::DIRECTION_INCOMING) {
+                    $direction = __('locale.labels.incoming');
                 } else {
-                    $send_by = __('locale.labels.outgoing');
+                    $direction = __('locale.labels.outgoing');
                 }
 
                 return [
@@ -1223,7 +1241,7 @@
                     'media_url'       => $report->media_url,
                     'sms_type'        => $report->sms_type,
                     'customer_status' => $report->customer_status,
-                    'direction'       => $send_by,
+                    'direction'       => $direction,
                 ];
             });
 
@@ -1413,14 +1431,14 @@
 
             $sms_outgoing = Reports::currentMonth()
                 ->where('user_id', Auth::user()->id)
-                ->selectRaw('Day(created_at) as day, count(send_by) as outgoing,send_by')
-                ->where('send_by', 'from')
+                ->selectRaw('Day(created_at) as day, count(direction) as outgoing,direction')
+                ->where('direction', Reports::DIRECTION_OUTGOING)
                 ->groupBy('day')->pluck('day', 'outgoing')->flip()->sortKeys();
 
             $sms_incoming = Reports::currentMonth()
                 ->where('user_id', Auth::user()->id)
-                ->selectRaw('Day(created_at) as day, count(send_by) as incoming,send_by')
-                ->where('send_by', 'to')
+                ->selectRaw('Day(created_at) as day, count(direction) as incoming,direction')
+                ->where('direction', Reports::DIRECTION_INCOMING)
                 ->groupBy('day')->pluck('day', 'incoming')->flip()->sortKeys();
 
             $outgoing = (new LarapexChart)->lineChart()
@@ -1482,7 +1500,7 @@
 
             $chart->setXAxis([today()->format('j/n')]);
 
-            if (empty($chart->dataset())){
+            if (empty($chart->dataset())) {
                 $chart->setDataset([]);
             }
 

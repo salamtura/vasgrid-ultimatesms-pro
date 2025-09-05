@@ -6,11 +6,14 @@
     use App\Library\SMSCounter;
     use App\Models\Campaigns;
     use App\Models\CustomerBasedSendingServer;
+    use App\Models\Plan;
     use App\Models\Reports;
     use App\Models\Traits\ApiResponser;
     use App\Models\User;
     use App\Repositories\Contracts\CampaignRepository;
     use Carbon\Carbon;
+    use DateTimeZone;
+    use Exception;
     use Illuminate\Http\JsonResponse;
     use Illuminate\Http\Request;
     use Illuminate\Support\Facades\Validator;
@@ -70,6 +73,32 @@
                 return $this->error('You do not have permission to access API', 403);
             }
 
+
+            if ( ! isset($user->customer)) {
+                return $this->error('Customer not found');
+            }
+
+            $activeSubscription = $user->customer->activeSubscription();
+            if ($activeSubscription) {
+                $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
+                if ( ! $plan) {
+                    return $this->error('Purchased plan is not active. Please contact support team.');
+                }
+            }
+
+            if ( ! isset($activeSubscription->plan)) {
+                return $this->error('Purchased plan is not active. Please contact support team.');
+            }
+
+            if (config('app.trai_dlt') && $activeSubscription->plan->is_dlt && $request->input('dlt_template_id') == null) {
+                return $this->error('The DLT Template ID is mandatory. Kindly reach out to the system administrator for further assistance');
+            }
+
+            if (config('app.trai_dlt') && $activeSubscription->plan->is_dlt && $user->dlt_entity_id == null) {
+                return $this->error('The DLT Entity ID is mandatory. Kindly reach out to the system administrator for further assistance');
+            }
+
+
             $sms_type     = $request->get('type', 'plain');
             $sms_counter  = new SMSCounter();
             $message_data = $sms_counter->count($request->input('message'), $sms_type == 'whatsapp' ? 'WHATSAPP' : null);
@@ -105,15 +134,17 @@
                 return $this->error($validateData->getData()->message);
             }
 
-            $sendingServers = CustomerBasedSendingServer::where('user_id', $user->id)->where('status', 1)->count();
-
-            if ($sendingServers > 0 && isset($user->api_sending_server)) {
-                $input['sending_server'] = $user->api_sending_server;
-            }
-
             try {
 
-                $input     = $this->prepareInput($request, $user, $sms_type, $carbon);
+                $input = $this->prepareInput($request, $user, $sms_type, $carbon);
+
+                $coverage = CustomerBasedSendingServer::where('user_id', $user->id)->where('status', 1)->count();
+
+                if ($coverage > 0 && isset($user->api_sending_server)) {
+                    $input['sending_server'] = $user->api_sending_server;
+                }
+
+
                 $isBulkSms = substr_count($input['recipient'], ',') > 0;
 
                 $data = $isBulkSms
@@ -228,7 +259,10 @@
                 return $this->error('You do not have permission to access API', 403);
             }
 
-            $reports = Reports::select('uid', 'to', 'from', 'message', 'customer_status', 'cost')->find($uid->id);
+            $reports = Reports::where('user_id', $user->id)
+                ->select('uid', 'to', 'from', 'message', 'sms_type', 'direction', 'customer_status as status', 'sms_count', 'cost')
+                ->find($uid->id);
+
             if ($reports) {
                 return $this->success($reports);
             }
@@ -263,12 +297,58 @@
                 return $this->error('You do not have permission to access API', 403);
             }
 
-            $reports = Reports::select('uid', 'to', 'from', 'message', 'customer_status', 'cost')->orderBy('created_at', 'desc')->paginate(25);
-            if ($reports) {
-                return $this->success($reports);
+
+            $timezone = request()->query('timezone', config('app.timezone', 'UTC'));
+
+            // Validate timezone
+            if ( ! in_array($timezone, DateTimeZone::listIdentifiers())) {
+                return $this->error('Invalid timezone provided.', 422);
             }
 
-            return $this->error('SMS Info not found');
+
+            try {
+                $start = Carbon::parse(request()->query('start_date', now($timezone)->subDays(30)), $timezone)->timezone($timezone);
+                $end   = Carbon::parse(request()->query('end_date', now($timezone)), $timezone)->timezone($timezone);
+            } catch (Exception) {
+                return $this->error('Invalid datetime format. Use Y-m-d H:i:s', 422);
+            }
+
+            if ($start > $end) {
+                return $this->error('Start datetime must be before end datetime.', 422);
+            }
+
+
+            $smsType      = request()->query('sms_type');
+            $smsDirection = request()->query('direction');
+
+            $query = Reports::where('user_id', $user->id)
+                ->whereBetween('created_at', [$start, $end]);
+
+            if ($smsType) {
+                $query->where('sms_type', $smsType);
+            }
+
+            if ($smsDirection) {
+                $query->where('direction', $smsDirection);
+            }
+
+            $reports = $query
+                ->select([
+                    'uid',
+                    'to',
+                    'from',
+                    'message',
+                    'sms_type',
+                    'direction',
+                    'customer_status as status',
+                    'sms_count',
+                    'cost',
+                    'created_at as sent_at',
+                ])
+                ->orderByDesc('created_at')
+                ->paginate(25);
+
+            return $this->success($reports, 'SMS data fetched successfully');
         }
 
     }

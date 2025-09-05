@@ -5,6 +5,7 @@ namespace AlibabaCloud\Kms\V20160120;
 use AlibabaCloud\Client\Resolver\ApiResolver;
 
 /**
+ * @method AdvanceEncrypt advanceEncrypt(array $options = [])
  * @method AsymmetricDecrypt asymmetricDecrypt(array $options = [])
  * @method AsymmetricEncrypt asymmetricEncrypt(array $options = [])
  * @method AsymmetricSign asymmetricSign(array $options = [])
@@ -121,6 +122,26 @@ class Rpc extends \AlibabaCloud\Client\Resolver\Rpc
 }
 
 /**
+ * @method string getPaddingMode()
+ * @method $this withPaddingMode($value)
+ * @method string getAad()
+ * @method $this withAad($value)
+ * @method string getKeyId()
+ * @method $this withKeyId($value)
+ * @method string getPlaintext()
+ * @method $this withPlaintext($value)
+ * @method string getIv()
+ * @method $this withIv($value)
+ * @method string getAlgorithm()
+ * @method $this withAlgorithm($value)
+ */
+class AdvanceEncrypt extends Rpc
+{
+}
+
+/**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyVersionId()
  * @method $this withKeyVersionId($value)
  * @method string getKeyId()
@@ -135,6 +156,8 @@ class AsymmetricDecrypt extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyVersionId()
  * @method $this withKeyVersionId($value)
  * @method string getKeyId()
@@ -149,6 +172,8 @@ class AsymmetricEncrypt extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyVersionId()
  * @method $this withKeyVersionId($value)
  * @method string getKeyId()
@@ -163,6 +188,8 @@ class AsymmetricSign extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyVersionId()
  * @method $this withKeyVersionId($value)
  * @method string getKeyId()
@@ -411,6 +438,8 @@ class CreateSecret extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getEncryptionContext()
  * @method $this withEncryptionContext($value)
  * @method string getCiphertextBlob()
@@ -573,6 +602,8 @@ class EnableKey extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyId()
  * @method $this withKeyId($value)
  * @method string getPlaintext()
@@ -585,6 +616,8 @@ class Encrypt extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getPublicKeyBlob()
  * @method $this withPublicKeyBlob($value)
  * @method string getEncryptionContext()
@@ -601,6 +634,8 @@ class ExportDataKey extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyId()
  * @method $this withKeyId($value)
  * @method string getKeySpec()
@@ -621,6 +656,8 @@ class GenerateAndExportDataKey extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyId()
  * @method $this withKeyId($value)
  * @method string getKeySpec()
@@ -635,6 +672,8 @@ class GenerateDataKey extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyId()
  * @method $this withKeyId($value)
  * @method string getKeySpec()
@@ -698,6 +737,8 @@ class GetParametersForImport extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getKeyVersionId()
  * @method $this withKeyVersionId($value)
  * @method string getKeyId()
@@ -738,6 +779,8 @@ class GetSecretPolicy extends Rpc
 }
 
 /**
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getVersionId()
  * @method $this withVersionId($value)
  * @method string getVersionStage()
@@ -968,6 +1011,8 @@ class PutSecretValue extends Rpc
 /**
  * @method string getDestinationEncryptionContext()
  * @method $this withDestinationEncryptionContext($value)
+ * @method string getDryRun()
+ * @method $this withDryRun($value)
  * @method string getSourceKeyId()
  * @method $this withSourceKeyId($value)
  * @method string getSourceEncryptionAlgorithm()

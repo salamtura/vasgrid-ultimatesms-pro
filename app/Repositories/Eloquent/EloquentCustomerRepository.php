@@ -73,7 +73,7 @@
                 throw new GeneralException(__('locale.exceptions.something_went_wrong'));
             }
 
-            Customer::create([
+            $customer = Customer::create([
                 'user_id'       => $user->id,
                 'phone'         => $input['phone'],
                 'permissions'   => Customer::customerPermissions(),
@@ -86,6 +86,15 @@
                     'profile'      => 'yes',
                 ]),
             ]);
+
+            if ($customer) {
+                $permissions     = json_decode($user->customer->permissions, true);
+                $user->api_token = $user->createToken($input['email'], $permissions)->plainTextToken;
+                $user->save();
+
+                return $user;
+            }
+
 
             if (isset($input['welcome_message'])) {
                 $user->notify(new WelcomeEmailNotification($user->first_name, $user->last_name, $user->email, route('login'), $input['password']));
@@ -209,33 +218,36 @@
         public function destroy(User $customer): bool
         {
             if ( ! $customer->can_delete) {
-                throw new GeneralException(__('exceptions.backend.users.first_user_cannot_be_destroyed'));
+                throw new GeneralException(__('locale.exceptions.first_user_cannot_be_destroyed'));
             }
 
             if ( ! $customer->delete()) {
-                throw new GeneralException(__('exceptions.backend.users.delete'));
+                throw new GeneralException(__('locale.exceptions.delete'));
             }
 
             return true;
         }
 
+
         /**
          * @param array $ids
-         *
-         * @return mixed
+         * @return bool
          * @throws Exception|Throwable
-         *
          */
         public function batchEnable(array $ids): bool
         {
             DB::transaction(function () use ($ids) {
-                if ($this->query()->whereIn('uid', $ids)
-                    ->update(['status' => true])
-                ) {
+                $superAdminUid = $this->query()->where('id', 1)->value('uid');
+
+                if (in_array($superAdminUid, $ids, true)) {
+                    throw new GeneralException(__('locale.exceptions.super_admin_protect'));
+                }
+
+                if ($this->query()->whereIn('uid', $ids)->update(['status' => true])) {
                     return true;
                 }
 
-                throw new GeneralException(__('exceptions.backend.users.update'));
+                throw new GeneralException(__('locale.exceptions.update'));
             });
 
             return true;
@@ -243,49 +255,52 @@
 
         /**
          * @param array $ids
-         *
-         * @return mixed
+         * @return bool
          * @throws Exception|Throwable
-         *
          */
         public function batchDisable(array $ids): bool
         {
             DB::transaction(function () use ($ids) {
-                if ($this->query()->whereIn('uid', $ids)
-                    ->update(['status' => false])
-                ) {
+                $superAdminUid = $this->query()->where('id', 1)->value('uid');
+
+                if (in_array($superAdminUid, $ids, true)) {
+                    throw new GeneralException(__('locale.exceptions.super_admin_protect'));
+                }
+
+                if ($this->query()->whereIn('uid', $ids)->update(['status' => false])) {
                     return true;
                 }
 
-                throw new GeneralException(__('exceptions.backend.users.update'));
+                throw new GeneralException(__('locale.exceptions.update'));
             });
 
             return true;
         }
 
-
         /**
          * @param array $ids
-         *
-         * @return mixed
+         * @return bool
          * @throws Exception|Throwable
-         *
          */
         public function batchDelete(array $ids): bool
         {
             DB::transaction(function () use ($ids) {
-                if ($this->query()->whereIn('uid', $ids)
-                    ->delete()
-                ) {
+                $superAdminUid = $this->query()->where('id', 1)->value('uid');
+
+                if (in_array($superAdminUid, $ids, true)) {
+                    throw new GeneralException(__('locale.exceptions.super_admin_delete'));
+                }
+
+                if ($this->query()->whereIn('uid', $ids)->delete()) {
                     return true;
                 }
 
-                throw new GeneralException(__('exceptions.backend.users.delete'));
+                throw new GeneralException(__('locale.exceptions.delete'));
             });
 
             return true;
-
         }
+
 
 
         /*
@@ -338,7 +353,7 @@
                 DB::raw('SUM(sms_unit) as total_user_balances'),
                 DB::raw('SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) as active_customers'),
                 DB::raw('SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END) as inactive_customers')
-            )->limit(1)->get()->first();
+            )->limit(1)->where('is_customer', 1)->get()->first();
         }
 
     }

@@ -18,7 +18,9 @@
 
             @can('create sending_servers')
                 <div class="btn-group">
-                    <a href="{{route('admin.sending-servers.create', ['type' => 'custom'])}}" class="btn btn-primary waves-light waves-effect fw-bold mx-1"> {{__('locale.plans.create_own_sending_server')}} <i data-feather="plus-circle"></i></a>
+                    <a href="{{route('admin.sending-servers.create', ['type' => 'custom'])}}"
+                       class="btn btn-primary waves-light waves-effect fw-bold mx-1"> {{__('locale.plans.create_own_sending_server')}}
+                        <i data-feather="plus-circle"></i></a>
                 </div>
             @endcan
 
@@ -37,28 +39,54 @@
                         </tr>
                         </thead>
                         <tbody>
+
+
                         @foreach ($sending_servers as $key => $server)
-                            @if($server["type"] === 'http')
-                                @php $color = "success" @endphp
-                            @elseif($server["type"] === 'smpp')
-                                @php $color = "secondary" @endphp
-                            @elseif($server["type"] === 'whatsapp')
-                                @php $color = "info" @endphp
-                            @elseif($server["type"] === 'viber')
-                                @php $color = "primary" @endphp
-                            @elseif($server["type"] === 'otp')
-                                @php $color = "warning" @endphp
-                            @endif
+                            @php
+
+                                $return_data = '';
+                                if ($server["plain"] === true) {
+                                    $return_data .= '<span class="badge bg-primary text-uppercase me-1"><span>' . __('locale.labels.sms') . '</span></span>';
+                                }
+
+                                if ($server["schedule"] === true) {
+                                    $return_data .= '<span class="badge bg-success text-uppercase me-1"><span>' . __('locale.labels.schedule') . '</span></span>';
+                                }
+
+                                if ($server["two_way"] === true) {
+                                    $return_data .= '<span class="badge bg-info text-uppercase me-1"><span>' . __('locale.labels.two_way') . '</span></span>';
+                                }
+
+                                if ($server["voice"] === true) {
+                                    $return_data .= '<span class="badge bg-secondary text-uppercase me-1"><span>' . __('locale.labels.voice') . '</span></span>';
+                                }
+                                if ($server["mms"] === true) {
+                                    $return_data .= '<span class="badge bg-warning text-uppercase me-1"><span>' . __('locale.labels.mms') . '</span></span>';
+                                }
+                                if ($server["whatsapp"] === true) {
+                                    $return_data .= '<span class="badge bg-danger text-uppercase me-1"><span>' . __('locale.labels.whatsapp') . '</span></span>';
+                                }
+
+                                if ($server["viber"] === true) {
+                                    $return_data .= '<span class="badge bg-dark text-uppercase me-1"><span>' . __('locale.menu.Viber') . '</span></span>';
+                                }
+
+                                if ($server["otp"] === true) {
+                                    $return_data .= '<span class="badge bg-danger text-uppercase"><span>' . __('locale.menu.OTP') . '</span></span>';
+                                }
+                            @endphp
+
 
 
                             <tr>
                                 <td></td>
                                 <td>{{ $server['name'] }}</td>
                                 <td>
-                                    <span class="badge bg-{{$color}}">{{ strtoupper($server['type'])}}</span>
+                                    {!! $return_data !!}
                                 </td>
                                 <td>
-                                    <a href="{{route('admin.sending-servers.create', ['type' => $key])}}" class="btn btn-primary btn-sm">{{__('locale.labels.choose')}}</a>
+                                    <a href="{{route('admin.sending-servers.create', ['type' => $key])}}"
+                                       class="btn btn-primary btn-sm">{{__('locale.labels.choose')}}</a>
                                 </td>
                             </tr>
                         @endforeach

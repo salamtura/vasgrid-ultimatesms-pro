@@ -68,7 +68,7 @@
                                                        class="form-label required">{{ __('locale.labels.sending_server') }}</label>
                                                 <select class="select2 form-select" name="sending_server">
                                                     @foreach($sendingServers as $server)
-                                                        @if(isset($server->sendingServer))
+                                                        @if(isset($server->sendingServer) && $server->sendingServer->status == 1 )
                                                             <option value="{{$server->sendingServer->id}}"> {{ $server->sendingServer->name }}</option>
                                                         @endif
                                                     @endforeach
@@ -308,6 +308,7 @@
                                             <label for="message"
                                                    class="required form-label">{{__('locale.labels.message')}}</label>
                                             <textarea class="form-control" name="message" rows="5"
+                                                      placeholder="{{ __('locale.labels.type_message') }}"
                                                       id="message"></textarea>
                                             <div class="d-flex justify-content-between">
                                                 <small class="text-primary text-uppercase text-start"

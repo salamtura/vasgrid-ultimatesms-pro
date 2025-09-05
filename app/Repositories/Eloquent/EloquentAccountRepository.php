@@ -3,17 +3,20 @@
     namespace App\Repositories\Eloquent;
 
     use App\Exceptions\GeneralException;
+    use App\Helpers\Helper;
     use App\Library\aamarPay;
     use App\Library\CoinPayments;
     use App\Library\Flutterwave;
     use App\Library\LiqPay;
     use App\Library\MPGS;
+    use App\Library\NowPaymentsAPI;
     use App\Library\OrangeMoney;
     use App\Library\PayHereLK;
     use App\Library\PayTech;
     use App\Library\PayU;
     use App\Library\PayUMoney;
     use App\Library\TwoCheckout;
+    use App\Models\AppConfig;
     use App\Models\Country;
     use App\Models\Customer;
     use App\Models\Language;
@@ -39,10 +42,21 @@
     use Paynow\Payments\HashMismatchException;
     use Paynow\Payments\InvalidIntegrationException;
     use Paynow\Payments\Paynow;
-    use PayPalCheckoutSdk\Core\PayPalHttpClient;
-    use PayPalCheckoutSdk\Core\ProductionEnvironment;
-    use PayPalCheckoutSdk\Core\SandboxEnvironment;
-    use PayPalCheckoutSdk\Orders\OrdersCreateRequest;
+    use PaypalServerSdkLib\Authentication\ClientCredentialsAuthCredentialsBuilder;
+    use PaypalServerSdkLib\Environment;
+    use PaypalServerSdkLib\Logging\LoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\RequestLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\ResponseLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Models\Builders\AmountBreakdownBuilder;
+    use PaypalServerSdkLib\Models\Builders\AmountWithBreakdownBuilder;
+    use PaypalServerSdkLib\Models\Builders\ItemBuilder;
+    use PaypalServerSdkLib\Models\Builders\MoneyBuilder;
+    use PaypalServerSdkLib\Models\Builders\OrderApplicationContextBuilder;
+    use PaypalServerSdkLib\Models\Builders\OrderRequestBuilder;
+    use PaypalServerSdkLib\Models\Builders\PurchaseUnitRequestBuilder;
+    use PaypalServerSdkLib\Models\CheckoutPaymentIntent;
+    use PaypalServerSdkLib\PaypalServerSdkClientBuilder;
+    use Psr\Log\LogLevel;
     use Psr\SimpleCache\InvalidArgumentException;
     use Razorpay\Api\Api;
     use Razorpay\Api\Errors\BadRequestError;
@@ -50,6 +64,7 @@
     use SimpleXMLElement;
     use Str;
     use Stripe\Stripe;
+    use Stripe\TaxRate;
     use Throwable;
 
     /**
@@ -163,6 +178,15 @@
                 $user->save();
             }
 
+            Notifications::create([
+                'user_id'           => 1,
+                'notification_for'  => 'admin',
+                'notification_type' => 'user',
+                'message'           => $user->displayName() . ' Registered',
+            ]);
+
+            Auth::login($user, true);
+
             return $user;
 
         }
@@ -198,11 +222,11 @@
             $user = auth()->user();
 
             if ($user->is_super_admin) {
-                throw new GeneralException(__('exceptions.backend.users.first_user_cannot_be_destroyed'));
+                throw new GeneralException(__('locale.exceptions.first_user_cannot_be_destroyed'));
             }
 
             if ( ! $user->update(['status' => false])) {
-                throw new GeneralException(__('exceptions.frontend.user.delete_account'));
+                throw new GeneralException(__('locale.exceptions.delete'));
             }
 
             return true;
@@ -285,59 +309,146 @@
                 $sms_unit      = $input['sms_unit'];
                 $currency_code = auth()->user()->customer->subscription->plan->currency->code;
 
+                $country   = Country::where('name', $input['country'])->first();
+                $taxAmount = 0;
+                $taxRate   = 0;
+
+                $name = $input['first_name'];
+                if (isset($input['last_name'])) {
+                    $name .= ' ' . $input['last_name'];
+                }
+
+                if ($country) {
+                    $taxRate = AppConfig::getTaxByCountry($country);
+                    if ($taxRate > 0) {
+                        $taxAmount = ($price * $taxRate) / 100;
+                    }
+                }
+
+                $totalAmount = $price + $taxAmount;
+
                 Session::put('payment_method', $paymentMethod->type);
                 Session::put('price', $price);
+                Session::put('total_amount', $totalAmount);
                 Session::put('sms_unit', $sms_unit);
+                Session::put('tax_amount', $taxAmount);
 
 
                 switch ($paymentMethod->type) {
 
                     case PaymentMethods::TYPE_PAYPAL:
 
+// Create the order request
+                        $orderRequest = OrderRequestBuilder::init(
+                            CheckoutPaymentIntent::CAPTURE,
+                            [
+                                PurchaseUnitRequestBuilder::init(
+                                    AmountWithBreakdownBuilder::init(
+                                        $currency_code,
+                                        $totalAmount
+                                    )->breakdown(
+                                        AmountBreakdownBuilder::init()
+                                            ->itemTotal(
+                                                MoneyBuilder::init($currency_code, $price)->build() // ✅ Corrected here
+                                            )
+                                            ->taxTotal(
+                                                MoneyBuilder::init($currency_code, $taxAmount)->build() // ✅ And here
+                                            )
+                                            ->build()
+                                    )->build()
+                                )->referenceId(auth()->user()->id . '_' . $sms_unit)
+                                    ->description($item_name)
+                                    ->items([
+                                        ItemBuilder::init(
+                                            $item_name,
+                                            MoneyBuilder::init($currency_code, $price)->build(),
+                                            1
+                                        )
+                                            ->description($item_name)
+                                            ->sku(auth()->user()->id . '_' . $sms_unit)
+                                            ->tax(
+                                                MoneyBuilder::init($currency_code, $taxAmount)->build() // ✅ Tax amount fixed here
+                                            )
+                                            ->category('DIGITAL_GOODS')
+                                            ->build(),
+                                    ])
+                                    ->build(),
+                            ]
+                        )->applicationContext(
+                            OrderApplicationContextBuilder::init()
+                                ->cancelUrl(route('customer.top_up.payment_cancel'))
+                                ->returnUrl(route('customer.top_up.payment_success', [
+                                    'user_id'        => auth()->user()->id,
+                                    'sms_unit'       => $sms_unit,
+                                    'price'          => $price,
+                                    'total_amount'   => $totalAmount,
+                                    'tax_amount'     => $taxAmount,
+                                    'payment_method' => $paymentMethod->type,
+                                ]))
+                                ->brandName(config('app.name'))
+                                ->locale(config('app.locale'))
+                                ->shippingPreference("NO_SHIPPING")
+                                ->userAction("PAY_NOW")
+                                ->build()
+                        )->build();
+// Build the PayPal client
+
+                        $client = PaypalServerSdkClientBuilder::init()
+                            ->clientCredentialsAuthCredentials(
+                                ClientCredentialsAuthCredentialsBuilder::init(
+                                    $credentials->client_id,
+                                    $credentials->secret
+                                )
+                            );
+
                         if ($credentials->environment == 'sandbox') {
-                            $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
+                            $client->environment(Environment::SANDBOX);
                         } else {
-                            $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
+                            $client->environment(Environment::PRODUCTION);
                         }
 
-                        $client = new PayPalHttpClient($environment);
+// Add logging configuration and build the client
+                        $client = $client->loggingConfiguration(
+                            LoggingConfigurationBuilder::init()
+                                ->level(LogLevel::INFO)
+                                ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                        )->build();
 
-                        $request = new OrdersCreateRequest();
-                        $request->prefer('return=representation');
-
-                        $request->body = [
-                            'intent'              => 'CAPTURE',
-                            'purchase_units'      => [[
-                                'reference_id' => auth()->user()->id . '_' . $sms_unit,
-                                'description'  => $item_name,
-                                'amount'       => [
-                                    'value'         => $price,
-                                    'currency_code' => $currency_code,
-                                ],
-                            ]],
-                            'application_context' => [
-                                'brand_name' => config('app.name'),
-                                'locale'     => config('app.locale'),
-                                'cancel_url' => route('customer.top_up.payment_cancel'),
-                                'return_url' => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
-                            ],
-                        ];
+// ✅ Call getOrdersController() on the PaypalServerSdkClient instance
 
                         try {
-                            $response = $client->execute($request);
 
-                            if (isset($response->result->links)) {
-                                foreach ($response->result->links as $link) {
-                                    if ($link->rel == 'approve') {
-                                        $redirect_url = $link->href;
+                            $response = $client->getOrdersController()->ordersCreate([
+                                'body'   => $orderRequest,
+                                'prefer' => 'return=minimal',
+                            ]);
+
+
+                            if ($response->isError()) {
+
+                                $description = data_get($response->getResult(), 'details.0.description', 'No description available');
+
+                                return response()->json([
+                                    'status'  => 'error',
+                                    'message' => $description,
+                                ]);
+                            }
+
+                            $redirect_url = null;
+
+                            if ($response->isSuccess() && ! empty($response->getResult()->getId()) && ! empty($response->getResult()->getLinks())) {
+                                foreach ($response->getResult()->getLinks() as $link) {
+                                    if ($link->getRel() == 'approve') {
+                                        $redirect_url = $link->getHref();
                                         break;
                                     }
                                 }
                             }
 
                             if (isset($redirect_url)) {
-                                if ( ! empty($response->result->id)) {
-                                    Session::put('paypal_payment_id', $response->result->id);
+                                if ( ! empty($response->getResult()->getId())) {
+                                    Session::put('paypal_payment_id', $response->getResult()->getId());
                                 }
 
                                 return response()->json([
@@ -350,15 +461,11 @@
                                 'status'  => 'error',
                                 'message' => __('locale.exceptions.something_went_wrong'),
                             ]);
-
                         } catch (Exception $exception) {
-
-                            $errorData    = json_decode($exception->getMessage(), true);
-                            $errorMessage = $errorData['details'][0]['description'] ?? 'An error occurred while processing the payment.';
 
                             return response()->json([
                                 'status'  => 'error',
-                                'message' => $errorMessage,
+                                'message' => $exception->getMessage(),
                             ]);
                         }
 
@@ -386,28 +493,48 @@
                         }
 
                     case PaymentMethods::TYPE_STRIPE:
-
                         $publishable_key = $credentials->publishable_key;
                         $secret_key      = $credentials->secret_key;
 
                         Stripe::setApiKey($secret_key);
 
                         try {
+                            $taxRateData = null;
+                            if ( ! empty($taxRate)) {
+                                $taxRateData = TaxRate::create([
+                                    'display_name' => 'VAT',
+                                    'description'  => 'VAT',
+                                    'percentage'   => $taxRate,
+                                    'inclusive'    => false,
+                                    'country'      => $country->iso_code,
+                                    'jurisdiction' => $country->iso_code,
+                                ]);
+                            }
+
                             $checkout_session = \Stripe\Checkout\Session::create([
                                 'payment_method_types' => ['card'],
                                 'customer_email'       => $input['email'],
-                                'line_items'           => [[
-                                    'price_data' => [
-                                        'currency'     => $currency_code,
-                                        'unit_amount'  => $price,
-                                        'product_data' => [
-                                            'name' => $item_name,
+                                'line_items'           => [
+                                    [
+                                        'price_data' => [
+                                            'currency'     => $currency_code,
+                                            'unit_amount'  => Helper::getStripeAmount($price, $currency_code),
+                                            'product_data' => [
+                                                'name' => $item_name,
+                                            ],
                                         ],
+                                        'quantity'   => 1,
+                                        'tax_rates'  => $taxRateData ? [$taxRateData->id] : [],
                                     ],
-                                    'quantity'   => 1,
-                                ]],
+                                ],
                                 'mode'                 => 'payment',
-                                'success_url'          => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                                'success_url'          => route('customer.top_up.payment_success', [
+                                    'user_id'        => auth()->user()->id,
+                                    'sms_unit'       => $sms_unit,
+                                    'price'          => $price,
+                                    'tax_amount'     => $taxAmount,
+                                    'payment_method' => $paymentMethod->type,
+                                ]),
                                 'cancel_url'           => route('customer.top_up.payment_cancel'),
                             ]);
 
@@ -446,7 +573,13 @@
                         if ($credentials->environment == 'sandbox') {
                             $checkout->param('demo', 'Y');
                         }
-                        $checkout->param('return_url', route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]));
+                        $checkout->param('return_url', route('customer.top_up.payment_success', [
+                            'user_id'        => auth()->user()->id,
+                            'sms_unit'       => $sms_unit,
+                            'price'          => $price,
+                            'tax_amount'     => $taxAmount,
+                            'payment_method' => $paymentMethod->type,
+                        ]));
                         $checkout->param('li_0_name', $item_name);
                         $checkout->param('li_0_price', $price);
                         $checkout->param('li_0_quantity', 1);
@@ -473,6 +606,7 @@
                                 'metadata' => [
                                     'sms_unit'     => $sms_unit,
                                     'price'        => $price,
+                                    'tax_amount'   => $taxAmount,
                                     'user_id'      => auth()->user()->id,
                                     'request_type' => 'top_up_payment',
                                 ],
@@ -533,7 +667,13 @@
                         $payu->param('currency', $currency_code);
                         $payu->param('buyerEmail', $input['email']);
                         $payu->param('signature', $signature);
-                        $payu->param('confirmationUrl', route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]));
+                        $payu->param('confirmationUrl', route('customer.top_up.payment_success', [
+                            'user_id'        => auth()->user()->id,
+                            'sms_unit'       => $sms_unit,
+                            'price'          => $price,
+                            'tax_amount'     => $taxAmount,
+                            'payment_method' => $paymentMethod->type,
+                        ]));
                         $payu->param('responseUrl', route('customer.top_up.payment_cancel'));
                         $payu->gw_submit();
 
@@ -545,7 +685,13 @@
                             $credentials->integration_id,
                             $credentials->integration_key,
                             route('customer.callback.paynow'),
-                            route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price])
+                            route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ])
                         );
 
                         $payment = $paynow->createPayment($sms_unit, $input['email']);
@@ -586,7 +732,14 @@
                             'item_name'   => $item_name,
                             'amountf'     => $price,
                             'currency'    => $currency_code,
-                            'success_url' => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                            'custom'      => 'smsunit',
+                            'success_url' => route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ]),
                             'cancel_url'  => route('customer.top_up.payment_cancel'),
                         ];
 
@@ -600,17 +753,18 @@
 
                     case PaymentMethods::TYPE_INSTAMOJO:
 
-                        $name = $input['first_name'];
-                        if (isset($input['last_name'])) {
-                            $name .= ' ' . $input['last_name'];
-                        }
-
                         $payload = [
                             'purpose'                 => $item_name,
                             'amount'                  => $price,
                             'phone'                   => $input['phone'],
                             'buyer_name'              => $name,
-                            'redirect_url'            => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                            'redirect_url'            => route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ]),
                             'send_email'              => true,
                             'email'                   => $input['email'],
                             'allow_repeated_payments' => false,
@@ -673,7 +827,13 @@
                         $payumoney->param('email', $input['email']);
                         $payumoney->param('phone', $input['phone']);
                         $payumoney->param('productinfo', $pinfo);
-                        $payumoney->param('surl', route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]));
+                        $payumoney->param('surl', route('customer.top_up.payment_success', [
+                            'user_id'        => auth()->user()->id,
+                            'sms_unit'       => $sms_unit,
+                            'price'          => $price,
+                            'tax_amount'     => $taxAmount,
+                            'payment_method' => $paymentMethod->type,
+                        ]));
                         $payumoney->param('furl', route('customer.top_up.payment_cancel'));
 
                         if (isset($input['last_name'])) {
@@ -700,18 +860,40 @@
                         try {
                             $api = new Api($credentials->key_id, $credentials->key_secret);
 
-                            $link = $api->invoice->create([
-                                'type'        => 'link',
-                                'amount'      => $price * 100,
-                                'description' => $item_name,
-                                'customer'    => [
-                                    'email' => $input['email'],
+
+                            $link = $api->paymentLink->create([
+                                'amount'          => $price * 100,
+                                'currency'        => $currency_code,
+                                'expire_by'       => time() + (60 * 60 * 24),
+                                'reference_id'    => uniqid(),
+                                'description'     => $item_name,
+                                'customer'        => [
+                                    'name'    => $name,
+                                    'email'   => $input['email'],
+                                    'contact' => $input['phone'],
                                 ],
+                                'notify'          => ['sms' => true, 'email' => true],
+                                'reminder_enable' => true,
+                                'notes'           => [
+                                    'sms_unit'     => $sms_unit,
+                                    'price'        => $price,
+                                    'tax_amount'   => $taxAmount,
+                                    'user_id'      => auth()->user()->id,
+                                    'request_type' => 'top_up_payment',
+                                ],
+                                'callback_url'    => route('customer.top_up.payment_success', [
+                                    'user_id'        => auth()->user()->id,
+                                    'sms_unit'       => $sms_unit,
+                                    'price'          => $price,
+                                    'tax_amount'     => $taxAmount,
+                                    'payment_method' => $paymentMethod->type,
+                                ]),
+                                'callback_method' => 'get',
                             ]);
 
                             if (isset($link->id) && isset($link->short_url)) {
 
-                                Session::put('razorpay_order_id', $link->order_id);
+                                Session::put('razorpay_payment_link_reference_id', $link->reference_id);
                                 Session::put('user_id', auth()->user()->id);
 
                                 return response()->json([
@@ -740,7 +922,12 @@
                         $post_data['total_amount'] = $price;
                         $post_data['currency']     = $currency_code;
                         $post_data['tran_id']      = $sms_unit;
-                        $post_data['success_url']  = route('customer.callback.sslcommerz.top_up', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]);
+                        $post_data['success_url']  = route('customer.callback.sslcommerz.top_up', [
+                            'user_id'    => auth()->user()->id,
+                            'sms_unit'   => $sms_unit,
+                            'price'      => $price,
+                            'tax_amount' => $taxAmount,
+                        ]);
                         $post_data['fail_url']     = route('customer.callback.sslcommerz.top_up');
                         $post_data['cancel_url']   = route('customer.callback.sslcommerz.top_up');
 
@@ -822,7 +1009,12 @@
                         $checkout->param('amount', $price);
                         $checkout->param('currency', $currency_code);
                         $checkout->param('tran_id', $sms_unit);
-                        $checkout->param('success_url', route('customer.callback.aamarpay.top_up', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]));
+                        $checkout->param('success_url', route('customer.callback.aamarpay.top_up', [
+                            'user_id'    => auth()->user()->id,
+                            'sms_unit'   => $sms_unit,
+                            'price'      => $price,
+                            'tax_amount' => $taxAmount,
+                        ]));
                         $checkout->param('fail_url', route('customer.callback.aamarpay.top_up'));
                         $checkout->param('cancel_url', route('customer.callback.aamarpay.top_up'));
 
@@ -848,7 +1040,12 @@
                         $checkout->param('amount', $price);
                         $checkout->param('currency', $currency_code);
                         $checkout->param('tx_ref', str_random(10));
-                        $checkout->param('redirect_url', route('customer.callback.flutterwave.top_up', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]));
+                        $checkout->param('redirect_url', route('customer.callback.flutterwave.top_up', [
+                            'user_id'    => auth()->user()->id,
+                            'sms_unit'   => $sms_unit,
+                            'price'      => $price,
+                            'tax_amount' => $taxAmount,
+                        ]));
                         $checkout->param('customizations[title]', $item_name);
                         $checkout->param('customizations[description]', $item_name);
                         $checkout->param('customer[name]', $input['first_name'] . ' ' . $input['last_name']);
@@ -872,7 +1069,13 @@
                         $accountType         = $credentials->account_type;
                         $reference           = uniqid();
                         $odate               = date('Y/m/d H:i');
-                        $redirectURL         = route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]);
+                        $redirectURL         = route('customer.top_up.payment_success', [
+                            'user_id'        => auth()->user()->id,
+                            'sms_unit'       => $sms_unit,
+                            'price'          => $price,
+                            'tax_amount'     => $taxAmount,
+                            'payment_method' => $paymentMethod->type,
+                        ]);
                         $backURL             = route('user.home');
                         $customer_email      = auth()->user()->email;
                         $customer_first_name = auth()->user()->first_name;
@@ -1003,7 +1206,13 @@ POSTXML;
                         $parameters = [
                             'amount'          => $price,
                             'transaction_id'  => uniqid(),
-                            'success_url'     => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                            'success_url'     => route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ]),
                             'fail_url'        => route('customer.top_up.payment_cancel'),
                             'customer_name'   => $input['first_name'] . ' ' . $input['last_name'],
                             'customer_mobile' => $input['phone'],
@@ -1066,7 +1275,13 @@ POSTXML;
                             'token'    => $credentials->api_key,
                             'amount'   => $price,
                             'identify' => $order_id,
-                            'url'      => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                            'url'      => route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ]),
                         ];
                         $parameters = http_build_query($parameters);
 
@@ -1090,7 +1305,13 @@ POSTXML;
                             'payment_url'  => $credentials->payment_url,
                             'return_url'   => route('customer.top_up.payment_cancel'),
                             'cancel_url'   => route('customer.top_up.payment_cancel'),
-                            'notif_url'    => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                            'notif_url'    => route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ]),
                             'lang'         => config('app.locale'),
                             'reference'    => uniqid(),
                         ];
@@ -1134,7 +1355,13 @@ POSTXML;
                             'customer_address'      => $input['address'],
                             'customer_city'         => $input['city'],
                             'customer_country'      => Country::getIsoCode($input['country']),
-                            'return_url'            => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                            'return_url'            => route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ]),
                             'notify_url'            => route('customer.top_up.payment_cancel'),
                             'channels'              => 'ALL',
                             'lang'                  => config('app.locale'),
@@ -1216,6 +1443,16 @@ POSTXML;
 
                         $order_id = str_random(10);
 
+                        $hash = strtoupper(
+                            md5(
+                                $credentials->merchant_id .
+                                $order_id .
+                                number_format($price, 2, '.', '') .
+                                $currency_code .
+                                strtoupper(md5($credentials->merchant_secret))
+                            )
+                        );
+
                         $checkout = new PayHereLK($credentials->environment);
 
                         $checkout->param('merchant_id', $credentials->merchant_id);
@@ -1228,6 +1465,7 @@ POSTXML;
                             'user_id'        => auth()->user()->id,
                             'sms_unit'       => $sms_unit,
                             'price'          => $price,
+                            'tax_amount'     => $taxAmount,
                             'payment_method' => $paymentMethod->type,
                         ]));
                         $checkout->param('cancel_url', route('customer.top_up.payment_cancel'));
@@ -1245,6 +1483,7 @@ POSTXML;
                         $checkout->param('city', $input['city']);
                         $checkout->param('country', $input['country']);
                         $checkout->param('phone', $input['phone']);
+                        $checkout->param('hash', $hash);
 
                         $checkout->gw_submit();
                         exit();
@@ -1259,11 +1498,18 @@ POSTXML;
                                 'value'    => number_format((float) $price, 2, '.', ''),
                             ],
                             'description' => $item_name,
-                            'redirectUrl' => route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]),
+                            'redirectUrl' => route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ]),
                             'metadata'    => [
                                 'user_id'  => auth()->user()->id,
                                 'sms_unit' => $sms_unit,
                                 'price'    => $price,
+                                'tax'      => $taxAmount,
                             ],
                         ]);
 
@@ -1355,7 +1601,13 @@ POSTXML;
                             'buyer_phone'               => $input['phone'],
                             'amount'                    => $price,
                             'currency'                  => $currency_code,
-                            'redirect_url'              => base64_encode(route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price])),
+                            'redirect_url'              => base64_encode(route('customer.top_up.payment_success', [
+                                'user_id'        => auth()->user()->id,
+                                'sms_unit'       => $sms_unit,
+                                'price'          => $price,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
+                            ])),
                             'cancel_url'                => base64_encode(route('customer.top_up.payment_cancel')),
                             'webhook'                   => base64_encode(route('customer.top_up.payment_cancel')),
                             'billing.firstname'         => $input['first_name'],
@@ -1430,7 +1682,13 @@ POSTXML;
                         $liqPay->param('sender_address', $input['address']);
                         $liqPay->param('sender_city', $input['city']);
 
-                        $liqPay->param('result_url', route('customer.top_up.payment_success', ['user_id' => auth()->user()->id, 'sms_unit' => $sms_unit, 'price' => $price]));
+                        $liqPay->param('result_url', route('customer.top_up.payment_success', [
+                            'user_id'        => auth()->user()->id,
+                            'sms_unit'       => $sms_unit,
+                            'price'          => $price,
+                            'tax_amount'     => $taxAmount,
+                            'payment_method' => $paymentMethod->type,
+                        ]));
 
                         $liqPay->gw_submit();
 
@@ -1458,8 +1716,8 @@ POSTXML;
                                 'user_id'        => auth()->user()->id,
                                 'sms_unit'       => $sms_unit,
                                 'price'          => $price,
-                                'order_id'       => uniqid(),
-                                'payment_method' => PaymentMethods::TYPE_MPGS,
+                                'tax_amount'     => $taxAmount,
+                                'payment_method' => $paymentMethod->type,
                             ]),
                             'cancel_url'  => route('customer.top_up.payment_cancel'),
                         ])->send();
@@ -1526,6 +1784,7 @@ POSTXML;
                                 'user_id'        => auth()->user()->id,
                                 'sms_unit'       => $sms_unit,
                                 'price'          => $price,
+                                'tax_amount'     => $taxAmount,
                                 'order_id'       => $order_id,
                                 'payment_method' => PaymentMethods::TYPE_MPGS,
                             ]),
@@ -1561,6 +1820,7 @@ POSTXML;
                                 'user_id'        => auth()->user()->id,
                                 'sms_unit'       => $sms_unit,
                                 'price'          => $price,
+                                'tax_amount'     => $taxAmount,
                                 'order_id'       => $billing_id,
                                 'payment_method' => PaymentMethods::TYPE_0XPROCESSING,
                             ]),
@@ -1633,6 +1893,7 @@ POSTXML;
                                 'user_id'        => auth()->user()->id,
                                 'sms_unit'       => $sms_unit,
                                 'price'          => $price,
+                                'tax_amount'     => $taxAmount,
                                 'payment_method' => PaymentMethods::TYPE_MYFATOORAH,
                             ]),
                             'Language'           => config('app.locale'),
@@ -1704,6 +1965,7 @@ POSTXML;
                                     'user_id'        => auth()->user()->id,
                                     'sms_unit'       => $sms_unit,
                                     'price'          => $price,
+                                    'tax_amount'     => $taxAmount,
                                     'payment_method' => PaymentMethods::TYPE_MAYA,
                                     'reference'      => $reference,
                                 ]),
@@ -1775,13 +2037,66 @@ POSTXML;
                             }
                         }
 
+                    /*Version 3.13.0*/
+
+                    case PaymentMethods::TYPE_NOWPAYMENTS:
+
+                        $order_id = Str::uuid()->toString();
+
+                        $nowPayments = new NowPaymentsAPI($credentials->api_key);
+
+                        $params = [
+                            'price_amount'        => $totalAmount,
+                            'price_currency'      => $currency_code,
+                            'pay_currency'        => 'btc',
+                            'pay_amount'          => $totalAmount,
+                            'ipn_callback_url'    => route('customer.callback.nowpayments.ipn'),
+                            'order_id'            => $order_id,
+                            'order_description'   => $item_name,
+                            'is_fixed_rate'       => true,
+                            'is_fee_paid_by_user' => false,
+                        ];
+
+
+                        $get_result = $nowPayments->createPayment($params);
+                        $response   = json_decode($get_result, true);
+
+
+                        if (is_array($response) && array_key_exists('status', $response) && ! $response['status']) {
+
+                            return response()->json([
+                                'status'  => 'error',
+                                'message' => $response['message'],
+                            ]);
+                        }
+
+
+                        if (is_array($response) && array_key_exists('pay_address', $response)) {
+                            return response()->json([
+                                'status'      => 'success',
+                                'pay_address' => $response['pay_address'],
+                                'valid_unit'  => Carbon::parse($response['valid_until'])->toDateTimeString(),
+                                'post_data'   => $totalAmount,
+                                'tax_amount'  => $taxAmount,
+                                'sms_unit'    => $sms_unit,
+                                'payment_id'  => $response['payment_id'],
+                                'data'        => $response,
+                            ]);
+                        }
+
+                        return response()->json([
+                            'status'  => 'error',
+                            'message' => $get_result,
+                        ]);
+
                     case PaymentMethods::TYPE_CASH:
 
                         return response()->json([
-                            'status'    => 'success',
-                            'data'      => $credentials,
-                            'post_data' => $price,
-                            'sms_unit'  => $sms_unit,
+                            'status'     => 'success',
+                            'data'       => $credentials,
+                            'post_data'  => $price,
+                            'tax_amount' => $taxAmount,
+                            'sms_unit'   => $sms_unit,
                         ]);
                 }
 
@@ -1795,6 +2110,39 @@ POSTXML;
                 'status'  => 'error',
                 'message' => __('locale.payment_gateways.not_found'),
             ]);
+        }
+
+
+        /*Version 3.13.0*/
+
+
+        /**
+         * @throws GeneralException
+         */
+        public function impersonate(User $customer)
+        {
+            if ($customer->is_admin) {
+                throw new GeneralException(__('locale.customer.admin_cannot_be_impersonated'));
+            }
+
+            $authenticatedUser = auth()->user();
+
+            if ( ! Session::get('parent_user_id')) {
+                session(['parent_user_id' => $authenticatedUser->id]);
+                session(['parent_user_name' => $authenticatedUser->displayName()]);
+                session(['temp_user_id' => $customer->id]);
+
+                $permissions = collect(json_decode($customer->customer->permissions, true));
+                session(['permissions' => $permissions]);
+                $customer->update([
+                    'active_portal' => 'customer',
+                ]);
+            }
+
+            //Login user
+            auth()->loginUsingId($customer->id);
+
+            return redirect(Helper::home_route());
         }
 
     }

@@ -9,15 +9,20 @@
     use App\Models\CustomerBasedPricingPlan;
     use App\Models\FileCampaignData;
     use App\Models\PlansCoverageCountries;
+    use App\Models\SendingServerBasedPricingPlans;
     use Carbon\Carbon;
+    use Exception;
     use Illuminate\Bus\Queueable;
     use Illuminate\Contracts\Queue\ShouldQueue;
     use Illuminate\Foundation\Bus\Dispatchable;
     use Illuminate\Queue\InteractsWithQueue;
     use Illuminate\Queue\SerializesModels;
+    use Illuminate\Support\Facades\Log;
+    use Illuminate\Support\Facades\Queue;
     use libphonenumber\NumberParseException;
     use libphonenumber\PhoneNumberUtil;
     use Maatwebsite\Excel\Facades\Excel;
+    use Throwable;
 
     class ImportCampaign implements ShouldQueue
     {
@@ -46,6 +51,7 @@
          * Execute the job.
          *
          * @throws NumberParseException
+         * @throws Throwable
          */
         public function handle(): void
         {
@@ -86,7 +92,9 @@
             $importData      = [];
             $check_sender_id = $this->campaign->getSenderIds();
 
-            $collection->chunk(1000)->each(function ($lines) use (&$importData, $check_sender_id, $campaign_fields, &$sending_server) {
+            $failed_messages = [];
+
+            $collection->chunk(1000)->each(function ($lines) use (&$importData, $check_sender_id, $campaign_fields, &$sending_server, &$failed_messages) {
 
                 foreach ($lines as $line) {
 
@@ -120,6 +128,7 @@
                             $isoCode           = $phoneUtil->getRegionCodeForNumber($phoneNumberObject);
 
                             if ($countryCode == null || $isoCode == null) {
+                                $failed_messages[] = 'Invalid phone number: ' . $phone;
                                 continue;
                             }
 
@@ -143,10 +152,24 @@
                             }
 
                             if ( ! $coverage) {
+                                $failed_messages[] = "Permission to send an SMS has not been enabled for the region indicated by the 'To' number: " . $phone;
                                 continue;
                             }
 
+
                             $priceOption = json_decode($coverage->options, true);
+
+
+                            if (config('app.gateway_wise_billing')) {
+                                $getCoverage = SendingServerBasedPricingPlans::where('sending_server', $sending_server->id)->where('country_id', $coverage->country_id)->first();
+                                if ( ! $getCoverage) {
+                                    $failed_messages[] = "Permission to send an SMS has not been enabled for the region indicated by the 'To' number: " . $phone;
+                                    continue;
+                                }
+
+                                $priceOption = json_decode($getCoverage->options, true);
+                            }
+
                             if ($sending_server == null) {
 
                                 // Define a map of $sms_type to sending server relationships
@@ -170,6 +193,7 @@
                             }
 
                             if ($sending_server == null) {
+                                $failed_messages[] = "Sending server not found for phone number: " . $phone;
                                 continue;
                             }
 
@@ -198,6 +222,22 @@
                 $importData = [];
 
             });
+
+// Trigger job exit and fail gracefully
+            if (count($failed_messages) > 0) {
+                Log::error('Campaign failed', ['campaign_id' => $this->campaign->id, 'errors' => $failed_messages]);
+                $this->campaign->failed($failed_messages[0]);
+
+                // Mark job as failed and stop the queue
+                $this->fail(new Exception($failed_messages[0]));
+
+                // Optionally stop the queue worker
+                Queue::stopping(function () {
+                    Log::info('Queue worker is stopping due to campaign failure.');
+                });
+
+                return; // Avoid using exit()
+            }
 
             $this->campaign->execute();
 

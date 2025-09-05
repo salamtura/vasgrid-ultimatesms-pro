@@ -217,13 +217,12 @@
 
                 $user = User::find(1);
                 if ($user) {
-                    $user->first_name    = $request->first_name;
-                    $user->last_name     = $request->last_name;
-                    $user->email         = $request->email;
-                    $user->password      = Hash::make($request->password);
-                    $user->timezone      = $request->timezone;
-                    $user->active_portal = 'admin';
-
+                    $user->first_name              = $request->first_name;
+                    $user->last_name               = $request->last_name;
+                    $user->email                   = $request->email;
+                    $user->password                = Hash::make($request->password);
+                    $user->timezone                = $request->timezone;
+                    $user->active_portal           = 'admin';
 
                     AppConfig::setEnv('APP_TIMEZONE', $request->timezone);
                     AppConfig::setEnv('ADMIN_PATH', $request->admin_path);

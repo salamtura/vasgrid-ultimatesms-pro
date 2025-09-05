@@ -4,11 +4,11 @@
 
 @section('vendor-style')
     <!-- vendor css files -->
+    <link rel="stylesheet" href="{{ asset(mix('vendors/css/forms/select/select2.min.css')) }}">
     <link rel="stylesheet" href="{{ asset(mix('vendors/css/tables/datatable/dataTables.bootstrap5.min.css')) }}">
     <link rel="stylesheet" href="{{ asset(mix('vendors/css/tables/datatable/responsive.bootstrap5.min.css')) }}">
     <link rel="stylesheet" href="{{ asset(mix('vendors/css/tables/datatable/buttons.bootstrap5.min.css')) }}">
     <link rel="stylesheet" href="{{ asset(mix('vendors/css/extensions/sweetalert2.min.css')) }}">
-    <link rel="stylesheet" href="{{ asset(mix('vendors/css/forms/select/select2.min.css')) }}">
 @endsection
 
 
@@ -140,15 +140,18 @@
 @section('vendor-script')
     <!-- vendor files -->
 
+
+    <script src="{{ asset(mix('vendors/js/forms/select/select2.full.min.js')) }}"></script>
     <script src="{{ asset(mix('vendors/js/tables/datatable/jquery.dataTables.min.js')) }}"></script>
     <script src="{{ asset(mix('vendors/js/tables/datatable/dataTables.bootstrap5.min.js')) }}"></script>
     <script src="{{ asset(mix('vendors/js/tables/datatable/dataTables.responsive.min.js')) }}"></script>
     <script src="{{ asset(mix('vendors/js/tables/datatable/responsive.bootstrap5.min.js')) }}"></script>
+    <script src="{{ asset(mix('vendors/js/tables/datatable/datatables.checkboxes.min.js')) }}"></script>
     <script src="{{ asset(mix('vendors/js/tables/datatable/datatables.buttons.min.js')) }}"></script>
     <script src="{{ asset(mix('vendors/js/tables/datatable/buttons.html5.min.js')) }}"></script>
+    <script src="{{ asset(mix('vendors/js/tables/datatable/dataTables.rowGroup.min.js')) }}"></script>
 
     <script src="{{ asset(mix('vendors/js/extensions/sweetalert2.all.min.js')) }}"></script>
-    <script src="{{ asset(mix('vendors/js/forms/select/select2.full.min.js')) }}"></script>
     <script src="{{ asset(mix('vendors/js/extensions/polyfill.min.js')) }}"></script>
 @endsection
 
@@ -322,59 +325,6 @@
                 });
             });
 
-            //delete sending server
-            Table.delegate(".action-delete", "click", function (e) {
-                e.stopPropagation();
-                let id = $(this).data('id');
-                Swal.fire({
-                    title: "{{ __('locale.labels.are_you_sure') }}",
-                    icon: 'warning',
-                    showCancelButton: true,
-                    confirmButtonText: "{{ __('locale.labels.delete_it') }}",
-                    customClass: {
-                        confirmButton: 'btn btn-primary',
-                        cancelButton: 'btn btn-outline-danger ms-1'
-                    },
-                    buttonsStyling: false,
-                }).then(function (result) {
-                    if (result.value) {
-                        $.ajax({
-                            url: "{{ route('admin.plans.settings.delete-sending-server', $plan->uid)}}",
-                            type: "POST",
-                            data: {
-                                _method: 'POST',
-                                server_id: id,
-                                _token: "{{csrf_token()}}"
-                            },
-                            success: function (data) {
-                                showResponseMessage(data);
-                            },
-                            error: function (reject) {
-                                if (reject.status === 422) {
-                                    let errors = reject.responseJSON.errors;
-                                    $.each(errors, function (key, value) {
-                                        toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
-                                            closeButton: true,
-                                            positionClass: 'toast-top-right',
-                                            progressBar: true,
-                                            newestOnTop: true,
-                                            rtl: isRtl
-                                        });
-                                    });
-                                } else {
-                                    toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
-                                        positionClass: 'toast-top-right',
-                                        containerId: 'toast-top-right',
-                                        progressBar: true,
-                                        closeButton: true,
-                                        newestOnTop: true
-                                    });
-                                }
-                            }
-                        })
-                    }
-                })
-            });
 
 
             // init list view datatable
@@ -390,6 +340,7 @@
                 },
                 "columns": [
                     {"data": 'responsive_id', orderable: false, searchable: false},
+                    {"data": "uid"},
                     {"data": "uid"},
                     {"data": "name"},
                     {"data": "iso_code"},
@@ -407,8 +358,29 @@
                         responsivePriority: 2,
                         targets: 0
                     },
+
                     {
+                        // For Checkboxes
                         targets: 1,
+                        orderable: false,
+                        responsivePriority: 3,
+                        render: function (data) {
+                            return (
+                                '<div class="form-check"> <input class="form-check-input dt-checkboxes" type="checkbox" value="" id="' +
+                                data +
+                                '" /><label class="form-check-label" for="' +
+                                data +
+                                '"></label></div>'
+                            );
+                        },
+                        checkboxes: {
+                            selectAllRender:
+                                '<div class="form-check"> <input class="form-check-input" type="checkbox" value="" id="checkboxSelectAll" /><label class="form-check-label" for="checkboxSelectAll"></label></div>',
+                            selectRow: true
+                        }
+                    },
+                    {
+                        targets: 2,
                         visible: false
                     },
                     {
@@ -482,6 +454,10 @@
                 },
                 order: [[1, "asc"]],
                 displayLength: 10,
+            });
+
+            dataListView.on('draw.dt', function () {
+                feather.replace();
             });
 
             //change status
@@ -691,6 +667,233 @@
                 });
             });
 
+
+            //Bulk Enable
+            $(".bulk-enable").on('click', function (e) {
+                e.preventDefault();
+
+                Swal.fire({
+                    title: "{{__('locale.labels.are_you_sure')}}",
+                    text: "{{__('locale.plans.bulk_enable_countries')}}",
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: "{{__('locale.labels.enable_selected')}}",
+                    customClass: {
+                        confirmButton: 'btn btn-primary',
+                        cancelButton: 'btn btn-outline-danger ms-1'
+                    },
+                    buttonsStyling: false,
+
+                }).then(function (result) {
+                    if (result.value) {
+                        let countriesIds = [];
+                        let rows_selected = dataListView.column(1).checkboxes.selected();
+
+                        $.each(rows_selected, function (index, rowId) {
+                            countriesIds.push(rowId)
+                        });
+
+                        if (countriesIds.length > 0) {
+
+                            $.ajax({
+                                url: "{{ route('admin.plans.coverage-bulk-actions', $plan->uid) }}",
+                                type: "POST",
+                                data: {
+                                    _token: "{{csrf_token()}}",
+                                    action: 'enable',
+                                    ids: countriesIds
+                                },
+                                success: function (data) {
+                                    showResponseMessage(data);
+                                    dataListView.draw();
+                                },
+                                error: function (reject) {
+                                    if (reject.status === 422) {
+                                        let errors = reject.responseJSON.errors;
+                                        $.each(errors, function (key, value) {
+                                            toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
+                                                closeButton: true,
+                                                positionClass: 'toast-top-right',
+                                                progressBar: true,
+                                                newestOnTop: true,
+                                                rtl: isRtl
+                                            });
+                                        });
+                                    } else {
+                                        toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                                            closeButton: true,
+                                            positionClass: 'toast-top-right',
+                                            progressBar: true,
+                                            newestOnTop: true,
+                                            rtl: isRtl
+                                        });
+                                    }
+                                }
+                            })
+                        } else {
+                            toastr['warning']("{{ __('locale.labels.at_least_one_data') }}", "{{ __('locale.labels.attention') }}", {
+                                closeButton: true,
+                                positionClass: 'toast-top-right',
+                                progressBar: true,
+                                newestOnTop: true,
+                                rtl: isRtl
+                            });
+                        }
+                    }
+                })
+            });
+
+            //Bulk disable
+            $(".bulk-disable").on('click', function (e) {
+
+                e.preventDefault();
+
+                Swal.fire({
+                    title: "{{__('locale.labels.are_you_sure')}}",
+                    text: "{{__('locale.plans.bulk_disable_countries')}}",
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: "{{__('locale.labels.disable_selected')}}",
+                    customClass: {
+                        confirmButton: 'btn btn-primary',
+                        cancelButton: 'btn btn-outline-danger ms-1'
+                    },
+                    buttonsStyling: false,
+                }).then(function (result) {
+                    if (result.value) {
+                        let countriesIds = [];
+                        let rows_selected = dataListView.column(1).checkboxes.selected();
+
+                        $.each(rows_selected, function (index, rowId) {
+                            countriesIds.push(rowId)
+                        });
+
+                        if (countriesIds.length > 0) {
+
+                            $.ajax({
+                                url: "{{ route('admin.plans.coverage-bulk-actions', $plan->uid) }}",
+                                type: "POST",
+                                data: {
+                                    _token: "{{csrf_token()}}",
+                                    action: 'disable',
+                                    ids: countriesIds
+                                },
+                                success: function (data) {
+                                    showResponseMessage(data);
+                                    dataListView.draw();
+                                },
+                                error: function (reject) {
+                                    if (reject.status === 422) {
+                                        let errors = reject.responseJSON.errors;
+                                        $.each(errors, function (key, value) {
+                                            toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
+                                                closeButton: true,
+                                                positionClass: 'toast-top-right',
+                                                progressBar: true,
+                                                newestOnTop: true,
+                                                rtl: isRtl
+                                            });
+                                        });
+                                    } else {
+                                        toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                                            closeButton: true,
+                                            positionClass: 'toast-top-right',
+                                            progressBar: true,
+                                            newestOnTop: true,
+                                            rtl: isRtl
+                                        });
+                                    }
+                                }
+                            })
+                        } else {
+                            toastr['warning']("{{__('locale.labels.at_least_one_data')}}", "{{__('locale.labels.attention')}}", {
+                                closeButton: true,
+                                positionClass: 'toast-top-right',
+                                progressBar: true,
+                                newestOnTop: true,
+                                rtl: isRtl
+                            });
+                        }
+
+                    }
+                })
+            });
+
+            //Bulk Delete
+            $(".bulk-delete").on('click', function (e) {
+
+                e.preventDefault();
+
+                Swal.fire({
+                    title: "{{__('locale.labels.are_you_sure')}}",
+                    text: "{{__('locale.plans.bulk_deleted_countries')}}",
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: "{{__('locale.labels.delete_selected')}}",
+                    customClass: {
+                        confirmButton: 'btn btn-primary',
+                        cancelButton: 'btn btn-outline-danger ms-1'
+                    },
+                    buttonsStyling: false,
+                }).then(function (result) {
+                    if (result.value) {
+                        let countriesIds = [];
+                        let rows_selected = dataListView.column(1).checkboxes.selected();
+
+                        $.each(rows_selected, function (index, rowId) {
+                            countriesIds.push(rowId)
+                        });
+
+                        if (countriesIds.length > 0) {
+
+                            $.ajax({
+                                url: "{{ route('admin.plans.coverage-bulk-actions', $plan->uid) }}",
+                                type: "POST",
+                                data: {
+                                    _token: "{{csrf_token()}}",
+                                    action: 'delete',
+                                    ids: countriesIds
+                                },
+                                success: function (data) {
+                                    showResponseMessage(data);
+                                    dataListView.draw();
+                                },
+                                error: function (reject) {
+                                    if (reject.status === 422) {
+                                        let errors = reject.responseJSON.errors;
+                                        $.each(errors, function (key, value) {
+                                            toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
+                                                closeButton: true,
+                                                positionClass: 'toast-top-right',
+                                                progressBar: true,
+                                                newestOnTop: true,
+                                                rtl: isRtl
+                                            });
+                                        });
+                                    } else {
+                                        toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                                            closeButton: true,
+                                            positionClass: 'toast-top-right',
+                                            progressBar: true,
+                                            newestOnTop: true,
+                                            rtl: isRtl
+                                        });
+                                    }
+                                }
+                            })
+                        } else {
+                            toastr['warning']("{{__('locale.labels.at_least_one_data')}}", "{{__('locale.labels.attention')}}", {
+                                closeButton: true,
+                                positionClass: 'toast-top-right',
+                                progressBar: true,
+                                newestOnTop: true,
+                                rtl: isRtl
+                            });
+                        }
+
+                    }
+                })
+            });
 
         });
     </script>

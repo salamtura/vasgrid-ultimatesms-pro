@@ -259,6 +259,11 @@
                     let html = `
             <div class="table-responsive">
                 <table class="table">
+                    <thead class="thead-primary">
+                        <tr class="text-center">
+                            <th colspan="2">All Values are calculate on the basis of sms units</th>
+                        </tr>
+                    </thead>
                     <tbody>
                         <tr>
                             <td width="70%">{{ __('locale.labels.plain_sms') }}</td>

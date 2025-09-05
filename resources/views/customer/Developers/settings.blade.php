@@ -14,19 +14,25 @@
 @section('content')
     <section id="vertical-tabs">
         <div class="row">
-            <div class="col-md-8 col-12">
+            <div class="col-12">
                 <div class="card">
                     <div class="card-header"></div>
                     <div class="card-content">
                         <div class="card-body">
                             <span class="btn btn-primary me-1 mb-1 generate-token"><i data-feather="plus-square"></i> {{ __('locale.developers.regenerate_token') }}</span>
                             @if($sendingServers->count() > 0)
-                                <a href="#" class="btn btn-success me-1 mb-1" data-bs-toggle="modal" data-bs-target="#sendingServer"><i data-feather="server"></i> {{ __('locale.labels.sending_server') }}</a>
+                                <a href="#" class="btn btn-success me-1 mb-1" data-bs-toggle="modal"
+                                   data-bs-target="#sendingServer"><i
+                                            data-feather="server"></i> {{ __('locale.labels.sending_server') }}</a>
                             @endif
 
-                            <a href="{{ route('customer.developer.docs') }}" class="btn btn-outline-primary mb-1 me-1"><i data-feather="book"></i> {{ __('locale.developers.read_the_docs') }}</a>
+                            <a href="{{ route('customer.developer.docs') }}"
+                               class="btn btn-outline-primary mb-1 me-1"><i
+                                        data-feather="book"></i> {{ __('locale.developers.read_the_docs') }}</a>
 
-                            <a href="{{ route('customer.developer.http-docs') }}" class="btn btn-outline-success mb-1"><i data-feather="book"></i> {{ __('locale.developers.read_the_http_docs') }}</a>
+                            <a href="{{ route('customer.developer.http-docs') }}"
+                               class="btn btn-outline-success me-1 mb-1"><i
+                                        data-feather="book"></i> {{ __('locale.developers.read_the_http_docs') }}</a>
                             <hr>
                             <div class="mt-2 row">
                                 <div class="col-12">
@@ -45,8 +51,11 @@
                             <div class="row mt-2">
                                 <div class="col-12">
                                     <p class="font-medium-2">{{ __('locale.developers.api_token') }}</p>
-                                    <span class="font-medium-2 text-primary" id="copy-to-clipboard-input">{{ Auth::user()->api_token }} </span>
-                                    <span id="btn-copy" data-bs-toggle="tooltip" data-placement="top" title="{{ __('locale.labels.copy') }}"><i data-feather="clipboard" class="font-large-1 text-info cursor-pointer"></i></span>
+                                    <span class="font-medium-2 text-primary"
+                                          id="copy-to-clipboard-input">{{ Auth::user()->api_token }} </span>
+                                    <span id="btn-copy" data-bs-toggle="tooltip" data-placement="top"
+                                          title="{{ __('locale.labels.copy') }}"><i data-feather="clipboard"
+                                                                                    class="font-large-1 text-info cursor-pointer"></i></span>
 
                                 </div>
                             </div>
@@ -185,5 +194,73 @@
                 }
             })
         });
+
+        {{--$('.webhook-url').on("click", function (e) {--}}
+
+        {{--    let webhookUrl = "{{ Auth::user()->webhook_url }}";--}}
+
+        {{--    e.stopPropagation();--}}
+        {{--    Swal.fire({--}}
+        {{--        title: "{{ __('locale.developers.webhook_url') }}",--}}
+        {{--        text: "{{ __('locale.developers.add_webhook') }}",--}}
+        {{--        input: 'text',--}}
+        {{--        inputValue: webhookUrl,--}}
+        {{--        inputAttributes: {--}}
+        {{--            autocapitalize: 'off'--}}
+        {{--        },--}}
+        {{--        showCancelButton: true,--}}
+        {{--        cancelButtonText: "{{ __('locale.buttons.cancel') }}",--}}
+        {{--        cancelButtonAriaLabel: "{{ __('locale.buttons.cancel') }}",--}}
+        {{--        confirmButtonText: feather.icons['save'].toSvg({class: 'font-medium-1 me-50'}) + "{{ __('locale.buttons.save') }}",--}}
+        {{--        customClass: {--}}
+        {{--            confirmButton: 'btn btn-primary',--}}
+        {{--            cancelButton: 'btn btn-outline-danger ms-1'--}}
+        {{--        },--}}
+        {{--        buttonsStyling: false,--}}
+        {{--    }).then(function (result) {--}}
+        {{--        if (result.value) {--}}
+        {{--            $.ajax({--}}
+        {{--                url: "{{ route('customer.developer.webhook') }}",--}}
+        {{--                type: "POST",--}}
+        {{--                data: {--}}
+        {{--                    _method: 'POST',--}}
+        {{--                    webhook_url: result.value,--}}
+        {{--                    _token: "{{csrf_token()}}"--}}
+        {{--                },--}}
+        {{--                success: function (data) {--}}
+        {{--                    toastr['success'](data.message, '{{__('locale.labels.success')}}!!', {--}}
+        {{--                        closeButton: true,--}}
+        {{--                        positionClass: 'toast-top-right',--}}
+        {{--                        progressBar: true,--}}
+        {{--                        newestOnTop: true,--}}
+        {{--                        rtl: isRtl--}}
+        {{--                    });--}}
+        {{--                },--}}
+        {{--                error: function (reject) {--}}
+        {{--                    if (reject.status === 422) {--}}
+        {{--                        let errors = reject.responseJSON.errors;--}}
+        {{--                        $.each(errors, function (key, value) {--}}
+        {{--                            toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {--}}
+        {{--                                closeButton: true,--}}
+        {{--                                positionClass: 'toast-top-right',--}}
+        {{--                                progressBar: true,--}}
+        {{--                                newestOnTop: true,--}}
+        {{--                                rtl: isRtl--}}
+        {{--                            });--}}
+        {{--                        });--}}
+        {{--                    } else {--}}
+        {{--                        toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {--}}
+        {{--                            closeButton: true,--}}
+        {{--                            positionClass: 'toast-top-right',--}}
+        {{--                            progressBar: true,--}}
+        {{--                            newestOnTop: true,--}}
+        {{--                            rtl: isRtl--}}
+        {{--                        });--}}
+        {{--                    }--}}
+        {{--                }--}}
+        {{--            })--}}
+        {{--        }--}}
+        {{--    })--}}
+        {{--});--}}
     </script>
 @endsection

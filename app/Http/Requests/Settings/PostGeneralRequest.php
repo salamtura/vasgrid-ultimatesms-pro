@@ -1,29 +1,29 @@
 <?php
 
-namespace App\Http\Requests\Settings;
+    namespace App\Http\Requests\Settings;
 
-use Illuminate\Foundation\Http\FormRequest;
+    use Illuminate\Foundation\Http\FormRequest;
 
-class PostGeneralRequest extends FormRequest
-{
-    /**
-     * Determine if the user is authorized to make this request.
-     *
-     * @return bool
-     */
-    public function authorize(): bool
+    class PostGeneralRequest extends FormRequest
     {
-        return $this->user()->can('general settings');
-    }
+        /**
+         * Determine if the user is authorized to make this request.
+         *
+         * @return bool
+         */
+        public function authorize(): bool
+        {
+            return $this->user()->can('general settings');
+        }
 
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array
-     */
-    public function rules(): array
-    {
-        return [
+        /**
+         * Get the validation rules that apply to the request.
+         *
+         * @return array
+         */
+        public function rules(): array
+        {
+            return [
                 'app_name'        => 'required',
                 'app_title'       => 'required',
                 'company_address' => 'required',
@@ -34,6 +34,8 @@ class PostGeneralRequest extends FormRequest
                 'timezone'        => 'required|timezone',
                 'date_format'     => 'required',
                 'language'        => 'required',
-        ];
+                'custom_script'   => 'nullable|string|max:5000',
+            ];
+        }
+
     }
-}

@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="{{ asset(mix('vendors/css/extensions/toastr.min.css')) }}">
 <link rel="stylesheet" href="{{ asset(mix('css/base/plugins/extensions/ext-component-toastr.css')) }}">
 
-@php $configData = Helper::applClasses(); @endphp
+@php $configData = \App\Helpers\Helper::applClasses(); @endphp
 
 <!-- BEGIN: Page CSS-->
 @if ($configData['mainLayoutType'] === 'horizontal')

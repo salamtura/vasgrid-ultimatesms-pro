@@ -6,7 +6,7 @@
     <!-- Basic Vertical form layout section start -->
     <section id="basic-vertical-layouts">
         <div class="row">
-            <div class="col-md-5 col-12">
+            <div class="col-md-4 col-12">
 
                 @if ($errors->any())
                     <div class="alert alert-danger pt-1">
@@ -71,7 +71,7 @@
                 </div>
             </div>
 
-            <div class="col-md-7 col-12">
+            <div class="col-md-8 col-12">
                 <div class="card">
                     <div class="card-header">
                         <h4 class="card-title text-info text-uppercase"> {{__('locale.labels.validity')}}:

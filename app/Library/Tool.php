@@ -13,6 +13,7 @@
     use GuzzleHttp\Client;
     use GuzzleHttp\Exception\GuzzleException;
     use Illuminate\Support\Facades\Auth;
+    use Illuminate\Support\Facades\File;
     use RecursiveDirectoryIterator;
     use RecursiveIteratorIterator;
     use SimpleXMLElement;
@@ -67,7 +68,9 @@
          */
         public static function formatDateTime($datetime)
         {
-            return self::dateTime($datetime)->format(trans('locale.labels.datetime_format'));
+            $format = config('app.date_format') . ', ' . config('app.time_format');
+
+            return self::dateTime($datetime)->format($format);
         }
 
         /**
@@ -96,7 +99,7 @@
                 $result = $result->timezone($timezone);
             }
 
-            $format = config('app.date_format') . ', g:i A';
+            $format = config('app.date_format') . ', ' . config('app.time_format');
 
             return $result->format($format);
         }
@@ -303,9 +306,9 @@
         {
             if (isset($timestamp) && $timestamp != '0000-00-00 00:00:00') {
                 // @todo: hard day format code: 'Y-m-d'
-                $result = Tool::dateTime($timestamp)->format('Y-m-d');
+                $result = Tool::dateTime($timestamp)->format(config('app.date_format'));
             } else {
-                $result = Tool::dateTime(Carbon::now())->format('Y-m-d');
+                $result = Tool::dateTime(Carbon::now())->format(config('app.date_format'));
             }
 
             return $result;
@@ -321,9 +324,9 @@
         {
             if (isset($timestamp) && $timestamp != '0000-00-00 00:00:00') {
                 // @todo: hard day format code: 'H:i'
-                $result = Tool::dateTime($timestamp)->format('H:i');
+                $result = Tool::dateTime($timestamp)->format(config('app.time_format'));
             } else {
-                $result = Tool::dateTime(Carbon::now())->format('H:i');
+                $result = Tool::dateTime(Carbon::now())->format(config('app.time_format'));
             }
 
             return $result;
@@ -471,7 +474,7 @@
          */
         public static function formatTime($datetime): string
         {
-            return ! isset($datetime) ? '' : self::dateTime($datetime)->format('h:i A');
+            return ! isset($datetime) ? '' : self::dateTime($datetime)->format(config('app.time_format'));
         }
 
         /**
@@ -479,7 +482,7 @@
          */
         public static function formatDate($datetime): string
         {
-            return ! isset($datetime) ? '' : self::dateTime($datetime)->format('M d, Y');
+            return ! isset($datetime) ? '' : self::dateTime($datetime)->format(config('app.date_format'));
         }
 
         /**
@@ -1013,6 +1016,99 @@ TRAI_DLT=false' . '
         public static function db_quote($value)
         {
             return DB::connection()->getPdo()->quote($value);
+        }
+
+
+        public static function calculateTaxPercentage($totalAmount, $taxAmount)
+        {
+            // Subtract tax amount from total to get taxable amount
+            $taxableAmount = $totalAmount - $taxAmount;
+
+            // Calculate percentage tax rate
+            if ($taxableAmount > 0) {
+                $taxPercentage = ($taxAmount / $taxableAmount) * 100;
+            } else {
+                $taxPercentage = 0;
+            }
+
+            return round($taxPercentage, 2); // Rounding to 2 decimal places
+        }
+
+        public static function containsSpintaxPattern($text)
+        {
+            // REGEXP to check if a text contains Spintax {}
+            $containsSpintaxRegexp = '/{.+|.+}/';
+
+            return preg_match($containsSpintaxRegexp, $text) == true;
+        }
+
+
+        /**
+         * Copy a file, or recursively copy a folder and its contents.
+         *
+         * @param string $source Source path
+         * @param string $dest Destination path
+         * @param int    $permissions New folder creation permissions
+         *
+         * @return bool Returns true on success, false on failure
+         */
+        public static function xcopy(string $source, string $dest, int $permissions = 0755)
+        {
+            // Check for symlinks
+            if (is_link($source)) {
+                return symlink(readlink($source), $dest);
+            }
+
+            // Simple copy for a file
+            if (is_file($source)) {
+                return copy($source, $dest);
+            }
+
+            // Make destination directory
+            if ( ! is_dir($dest)) {
+                $oldmask = umask(0);
+                mkdir($dest, $permissions, true);
+                umask($oldmask);
+            }
+
+            // Loop through the folder
+            $dir = dir($source);
+            while (false !== $entry = $dir->read()) {
+                // Skip pointers
+                if ($entry == '.' || $entry == '..') {
+                    continue;
+                }
+
+                // Deep copy directories
+                self::xcopy("$source/$entry", "$dest/$entry", $permissions);
+            }
+
+            // Clean up
+            $dir->close();
+
+            return true;
+        }
+
+        /**
+         * Delete a file, or recursively delete a folder and its contents.
+         *
+         * @param $file
+         * @return bool Returns true on success, false on failure
+         * @throws Exception
+         */
+        public static function xdelete($file)
+        {
+            if ( ! file_exists($file)) {
+                throw new Exception("File {$file} does not exist");
+            }
+
+            if (is_link($file) || is_file($file)) {
+                File::delete($file);
+            } else {
+                File::deleteDirectory($file);
+            }
+
+            return true;
         }
 
     }

@@ -293,7 +293,7 @@
 
                         if (isset($input['message'])) {
                             $sms_counter  = new SMSCounter();
-                            $message_data = $sms_counter->count($input['message'], $this->sms_type == 'whatsapp' ? 'WHATSAPP' : null);
+                            $message_data = $sms_counter->count($input['message'], $sms_type == 'whatsapp' ? 'WHATSAPP' : null);
                             $sms_count    = $message_data->messages;
                         }
 

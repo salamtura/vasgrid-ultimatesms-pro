@@ -7,7 +7,9 @@
     use App\Http\Requests\Settings\AuthenticationRequest;
     use App\Http\Requests\Settings\DefaultCustomerPermission;
     use App\Http\Requests\Settings\DLTRequest;
+    use App\Http\Requests\Settings\GatewayWiseBillingRequest;
     use App\Http\Requests\Settings\NotificationsRequest;
+    use App\Http\Requests\Settings\OpenAISettingsRequest;
     use App\Http\Requests\Settings\PostGeneralRequest;
     use App\Http\Requests\Settings\PusherRequest;
     use App\Http\Requests\Settings\SystemEmailRequest;
@@ -18,6 +20,7 @@
     use App\Models\Language;
     use App\Models\SendingServer;
     use App\Models\User;
+    use App\Notifications\MaintenanceEnded;
     use App\Repositories\Contracts\SettingsRepository;
     use Exception;
     use Illuminate\Auth\Access\AuthorizationException;
@@ -27,7 +30,10 @@
     use Illuminate\Http\RedirectResponse;
     use Illuminate\Http\Request;
     use Illuminate\Support\Facades\Artisan;
+    use Illuminate\Support\Facades\Config;
+    use Illuminate\Support\Facades\DB;
     use Illuminate\Support\Facades\File;
+    use Illuminate\Support\Facades\Notification;
     use Illuminate\View\View;
     use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -139,6 +145,25 @@
 
 
         /**
+         * Sanitize a given string by removing any malicious script tags or attributes
+         *
+         * @param string $input The string to sanitize
+         * @return string The sanitized string
+         */
+        private function sanitizeScript(string $input)
+        {
+            // Remove script event attributes like onclick, onload, etc.
+            $input = preg_replace('/on\w+="[^"]*"/i', '', $input);
+            $input = preg_replace('/javascript:/i', '', $input);
+
+            // Optionally, allow only certain tags
+            $allowedTags = '<script><noscript><img><div><span><style>';
+
+            // Strip disallowed tags, but keep <script> and others we trust
+            return strip_tags($input, $allowedTags);
+        }
+
+        /**
          * update general settings
          *
          * @param PostGeneralRequest $request
@@ -184,6 +209,10 @@
                 ]);
             }
 
+            if ($request->input('time_format') != config('app.time_format')) {
+                AppConfig::setEnv('APP_TIME_FORMAT', $request->input('time_format'));
+            }
+
             if ($request->input('language') != config('app.locale')) {
                 session(['locale' => $request->input('language')]);
                 AppConfig::setEnv('APP_LOCALE', $request->input('language'));
@@ -201,12 +230,16 @@
                 AppConfig::setEnv('APP_FOOTER_TEXT', $request->input('footer_text'));
             }
 
-            if ($request->input('terms_of_use') != config('app.terms_of_use')) {
-                AppConfig::setEnv('TERMS_OF_USE', $request->input('terms_of_use'));
-            }
+            $checkCustomScript = Helper::app_config('custom_script');
 
-            if ($request->input('privacy_policy') != config('app.privacy_policy')) {
-                AppConfig::setEnv('PRIVACY_POLICY', $request->input('privacy_policy'));
+            if ($request->input('custom_script') != $checkCustomScript && $request->input('custom_script') != '') {
+
+                $script = $this->sanitizeScript($request->input('custom_script'));
+
+                AppConfig::where('setting', 'custom_script')->update([
+                    'value' => $script,
+                ]);
+
             }
 
             $this->settings->general($request->except('_token', 'app_logo', 'app_favicon'));
@@ -629,5 +662,256 @@
                 'message' => __('locale.settings.settings_successfully_updated'),
             ]);
         }
+
+        public function termsOfUse()
+        {
+            $this->authorize('general settings');
+
+            $breadcrumbs = [
+                ['link' => url(config('app.admin_path') . "/dashboard"), 'name' => __('locale.menu.Dashboard')],
+                ['link' => url(config('app.admin_path') . "/email-templates"), 'name' => __('locale.menu.Email Templates')],
+                ['name' => __('locale.labels.terms_of_use')],
+            ];
+
+            $termsOfUse     = AppConfig::where('setting', 'terms_of_use')->first();
+            $termsOfUseData = empty($termsOfUse) ? null : $termsOfUse->value;
+
+            return view('admin.settings.AllSettings.terms-of-use', compact('breadcrumbs', 'termsOfUseData'));
+
+        }
+
+
+        public function privacyPolicy()
+        {
+
+            $this->authorize('general settings');
+
+            $breadcrumbs = [
+                ['link' => url(config('app.admin_path') . "/dashboard"), 'name' => __('locale.menu.Dashboard')],
+                ['link' => url(config('app.admin_path') . "/email-templates"), 'name' => __('locale.menu.Email Templates')],
+                ['name' => __('locale.labels.privacy_policy')],
+            ];
+
+            $privacyPolicy     = AppConfig::where('setting', 'privacy_policy')->first();
+            $privacyPolicyData = empty($privacyPolicy) ? null : $privacyPolicy->value;
+
+
+            return view('admin.settings.AllSettings.privacy-policy', compact('breadcrumbs', 'privacyPolicyData'));
+
+        }
+
+        public function postTermsOfUse(Request $request)
+        {
+            if (config('app.stage') === 'demo') {
+                return redirect()->route('admin.settings.terms-of-use')->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            $this->authorize('general settings');
+
+            $termsOfUseContent = $request->input('terms_of_use');
+            $hasTermsOfUse     = ! empty($termsOfUseContent);
+
+            AppConfig::setEnv('TERMS_OF_USE', $hasTermsOfUse);
+
+            AppConfig::updateOrCreate(
+                ['setting' => 'terms_of_use'],
+                ['value' => $termsOfUseContent]
+            );
+
+            return redirect()->route('admin.settings.terms-of-use')->with([
+                'status'  => 'success',
+                'message' => __('locale.settings.settings_successfully_updated'),
+            ]);
+        }
+
+        public function postPrivacyPolicy(Request $request)
+        {
+            if (config('app.stage') === 'demo') {
+                return redirect()->route('admin.settings.privacy-policy')->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            $this->authorize('general settings');
+
+            $privacyPolicyContent = $request->input('privacy_policy');
+            $hasPolicy            = ! empty($privacyPolicyContent);
+
+            AppConfig::setEnv('PRIVACY_POLICY', $hasPolicy);
+
+            AppConfig::updateOrCreate(
+                ['setting' => 'privacy_policy'],
+                ['value' => $privacyPolicyContent]
+            );
+
+            return redirect()->route('admin.settings.privacy-policy')->with([
+                'status'  => 'success',
+                'message' => __('locale.settings.settings_successfully_updated'),
+            ]);
+        }
+
+
+        /*Version 3.13*/
+
+        public function gatewayWiseBilling(GatewayWiseBillingRequest $request): RedirectResponse
+        {
+
+            if (config('app.stage') == 'demo') {
+                return redirect()->route('admin.settings.general')->withInput(['tab' => 'gateway_wise_billing'])->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+
+            $this->settings->gatewayWiseBilling($request->except('_token'));
+
+            return redirect()->route('admin.settings.general')->withInput(['tab' => 'gateway_wise_billing'])->with([
+                'status'  => 'success',
+                'message' => __('locale.settings.settings_successfully_updated'),
+            ]);
+        }
+
+
+        public function maintenanceMode()
+        {
+
+            $breadcrumbs = [
+                ['link' => url(config('app.admin_path') . "/dashboard"), 'name' => __('locale.menu.Dashboard')],
+                ['link' => url(config('app.admin_path') . "/dashboard"), 'name' => __('locale.menu.Settings')],
+                ['name' => __('locale.menu.Maintenance Mode')],
+            ];
+
+            $this->authorize('manage maintenance_mode');
+
+// You can return a view showing the current maintenance status (optional)
+            $isDown = app()->isDownForMaintenance();
+
+            return view('admin.settings.AllSettings.maintenance-mode', compact('isDown', 'breadcrumbs'));
+        }
+
+        public function postMaintenanceMode(Request $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return redirect()->back()->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            $validated = $request->validate([
+                'status' => 'required|in:on,off',
+                'secret' => 'required_if:status,on',
+            ]);
+
+            $notify = '';
+
+
+            if ($validated['status'] === 'on' && $validated['secret']) {
+                Artisan::call('down', [
+                    '--secret' => $validated['secret'],
+                    '--render' => 'errors.503',
+                    '--retry'  => 60,
+                ]);
+
+                AppConfig::setEnv('MAINTENANCE_SECRET_PATH', $validated['secret']);
+
+                $notify = __('locale.settings.maintenance_access_information', [
+                    'url'    => Config::get('app.url'),
+                    'secret' => $validated['secret'],
+                ]);
+            } else {
+                Artisan::call('up');
+
+                $fromAddress = Config::get('mail.from.address');
+                $fromName    = Config::get('mail.from.name');
+
+                if ($fromAddress && $fromName) {
+                    DB::table('maintenance_notifications')->orderBy('id')->chunk(100, function ($emails) {
+                        foreach ($emails as $row) {
+                            Notification::route('mail', $row->email)->notifyNow(new MaintenanceEnded);
+                        }
+                    });
+                }
+
+                DB::table('maintenance_notifications')->truncate();
+            }
+
+            return redirect()->back()->with([
+                'status'  => 'success',
+                'notify'  => $notify,
+                'message' => 'Maintenance mode has been ' . ($validated['status'] === 'on' ? 'enabled' : 'disabled'),
+            ]);
+        }
+
+        public function aiSettings()
+        {
+
+            $breadcrumbs = [
+                ['link' => url(config('app.admin_path') . "/dashboard"), 'name' => __('locale.menu.Dashboard')],
+                ['link' => url(config('app.admin_path') . "/dashboard"), 'name' => __('locale.menu.Settings')],
+                ['name' => __('locale.menu.AI Settings')],
+            ];
+
+
+            $this->authorize('manage ai_settings');
+
+            return view('admin.settings.AllSettings.ai-settings', compact('breadcrumbs'));
+        }
+
+
+        public function toggleAiSettings(Request $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            if ($request->has('openai_enabled')) {
+                $openai_enabled = $request->input('openai_enabled');
+
+
+                AppConfig::setEnv('OPENAI_ACTIVE', $openai_enabled);
+
+                return response()->json([
+                    'status'  => 'success',
+                    'message' => 'AI settings has been ' . ($openai_enabled == 'true' ? 'enabled' : 'disabled'),
+                ]);
+            }
+
+            return response()->json([
+                'status'  => 'error',
+                'message' => __('locale.settings.something_went_wrong'),
+            ]);
+
+        }
+
+
+        public function postAiSettings(OpenAISettingsRequest $request)
+        {
+            if (config('app.stage') == 'demo') {
+                return redirect()->back()->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            $this->settings->aiSettings($request->except('_token'));
+
+            return redirect()->back()->with([
+                'status'  => 'success',
+                'message' => __('locale.settings.settings_successfully_updated'),
+            ]);
+
+        }
+
 
     }

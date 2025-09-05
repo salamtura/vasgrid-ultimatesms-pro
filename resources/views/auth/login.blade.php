@@ -12,6 +12,14 @@
     @if(config('no-captcha.login'))
         {!! RecaptchaV3::initJs() !!}
     @endif
+
+    <style>
+        .auth-bg {
+            position: relative;
+            min-height: 100vh;
+        }
+    </style>
+
 @endsection
 
 @section('content')
@@ -20,7 +28,7 @@
         <div class="auth-inner row m-0">
             <!-- Brand logo-->
             <a class="brand-logo" href="{{route('login')}}">
-                <img src="{{asset(config('app.logo'))}}" alt="{{config('app.name')}}"/>
+                <img src="{{asset(config('app.logo'))}}" alt="{{config('app.name')}}" />
             </a>
             <!-- /Brand logo-->
 
@@ -29,11 +37,12 @@
                 <div class="w-100 d-lg-flex align-items-center justify-content-center px-5">
                     @if($configData['theme'] === 'dark')
                         <img class="img-fluid" src="{{asset('images/pages/login-v2-dark.svg')}}"
-                             alt="{{config('app.name')}}"/>
+                             alt="{{config('app.name')}}" />
                     @else
                         <img class="img-fluid" src="{{asset('images/pages/login-v2.svg')}}"
-                             alt="{{config('app.name')}}"/>
+                             alt="{{config('app.name')}}" />
                     @endif
+
                 </div>
             </div>
             <!-- /Left Text-->
@@ -111,7 +120,7 @@
                         <div class="mb-1">
                             <div class="form-check">
                                 <input class="form-check-input" {{ old('remember') ? 'checked' : '' }} name="remember"
-                                       id="remember-me" type="checkbox" tabindex="3"/>
+                                       id="remember-me" type="checkbox" tabindex="3" />
                                 <label class="form-check-label"
                                        for="remember-me"> {{__('locale.auth.remember_me')}}</label>
                             </div>
@@ -166,6 +175,29 @@
                     @endif
 
 
+                    @php
+                        $hasPrivacyPolicy = !empty(config('app.privacy_policy'));
+                        $hasTermsOfUse = !empty(config('app.terms_of_use'));
+                        $hasCustomScript = Helper::app_config('custom_script') ? Helper::app_config('custom_script') : null;
+                    @endphp
+
+                    @if($hasPrivacyPolicy || $hasTermsOfUse)
+                        <p class="text-center text-uppercase position-absolute bottom-0 start-50 translate-middle-x mb-2">
+                            @if($hasTermsOfUse)
+                                <a class="ms-25 text-success" target="_blank"
+                                   href="{{ route('terms-of-use') }}">{{ __('locale.labels.terms_of_use') }}</a>
+                            @endif
+
+                            @if($hasPrivacyPolicy)
+                                <a class="ms-25 text-info" target="_blank"
+                                   href="{{ route('privacy-policy') }}">{{ __('locale.labels.privacy_policy') }}</a>
+                            @endif
+                        </p>
+                    @endif
+
+                    @if($hasCustomScript !== null)
+                        {!! $hasCustomScript !!}
+                    @endif
                 </div>
             </div>
             <!-- /Login-->
@@ -176,16 +208,16 @@
 
 @push('scripts')
     <script>
-        $('.admin-login').on('click', function () {
-            $('#email').val('admin@codeglen.com')
-        });
+      $(".admin-login").on("click", function() {
+        $("#email").val("admin@codeglen.com");
+      });
 
-        $('.customer-login').on('click', function () {
-            $('#email').val('customer@codeglen.com')
-        });
+      $(".customer-login").on("click", function() {
+        $("#email").val("customer@codeglen.com");
+      });
 
-        $('.dlt-login').on('click', function () {
-            $('#email').val('dlt@codeglen.com')
-        });
+      $(".dlt-login").on("click", function() {
+        $("#email").val("dlt@codeglen.com");
+      });
     </script>
 @endpush

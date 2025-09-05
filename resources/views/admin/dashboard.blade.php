@@ -493,6 +493,7 @@
             let $stroke_color_2 = '#d0ccff';
 
             let $plainSmsData = document.querySelector('#plain_sms_data');
+            let $unicodeSmsData = document.querySelector('#unicode_sms_data');
             let $voiceSmsData = document.querySelector('#voice_sms_data');
             let $mmsSmsData = document.querySelector('#mms_sms_data');
             let $whatsappSmsData = document.querySelector('#whatsapp_sms_data');
@@ -582,6 +583,9 @@
 // Instantiate the charts
             let plainSmsData = new ApexCharts($plainSmsData, createChartOptions(240, {!! $charts['plain']->xAxis() !!}, {!! $charts['plain']->dataSet() !!}));
             plainSmsData.render();
+
+            let unicodeSmsData = new ApexCharts($unicodeSmsData, createChartOptions(240, {!! $charts['unicode']->xAxis() !!}, {!! $charts['unicode']->dataSet() !!}));
+            unicodeSmsData.render();
 
             let voiceSmsData = new ApexCharts($voiceSmsData, createChartOptions(240, {!! $charts['voice']->xAxis() !!}, {!! $charts['voice']->dataSet() !!}));
             voiceSmsData.render();

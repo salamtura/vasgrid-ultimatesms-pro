@@ -23,19 +23,24 @@
         <ul class="nav nav-pills mb-2" role="tablist">
 
             <li class="nav-item">
-                <a class="nav-link @if ((old('tab') == 'account' || old('tab') == null) && request()->input('tab') == null) active @endif" id="account-tab" data-bs-toggle="tab" href="#account" aria-controls="account" role="tab" aria-selected="true">
+                <a class="nav-link @if ((old('tab') == 'account' || old('tab') == null) && request()->input('tab') == null) active @endif"
+                   id="account-tab" data-bs-toggle="tab" href="#account" aria-controls="account" role="tab"
+                   aria-selected="true">
                     <i data-feather="user"></i> {{__('locale.labels.account')}}
                 </a>
             </li>
 
             <li class="nav-item">
-                <a class="nav-link {{ old('tab') == 'security' ? 'active':null }}" id="security-tab" data-bs-toggle="tab" href="#security" aria-controls="security" role="tab" aria-selected="true">
+                <a class="nav-link {{ old('tab') == 'security' ? 'active':null }}" id="security-tab"
+                   data-bs-toggle="tab" href="#security" aria-controls="security" role="tab" aria-selected="true">
                     <i data-feather="lock"></i> {{__('locale.labels.security')}}
                 </a>
             </li>
 
             <li class="nav-item">
-                <a class="nav-link {{ request()->input('tab') == 'notification' ? 'active':null }}" id="notification-tab" data-bs-toggle="tab" href="#notification" aria-controls="notification" role="tab" aria-selected="false">
+                <a class="nav-link {{ request()->input('tab') == 'notification' ? 'active':null }}"
+                   id="notification-tab" data-bs-toggle="tab" href="#notification" aria-controls="notification"
+                   role="tab" aria-selected="false">
                     <i data-feather="bell"></i> {{__('locale.labels.notifications')}}
                 </a>
             </li>
@@ -43,7 +48,9 @@
 
             @if(config('app.two_factor'))
                 <li class="nav-item">
-                    <a class="nav-link {{ old('tab') == 'two_factor' ? 'active':null }}" id="two-factor-tab" data-bs-toggle="tab" href="#two-factor" aria-controls="two-factor" role="tab" aria-selected="false">
+                    <a class="nav-link {{ old('tab') == 'two_factor' ? 'active':null }}" id="two-factor-tab"
+                       data-bs-toggle="tab" href="#two-factor" aria-controls="two-factor" role="tab"
+                       aria-selected="false">
                         <i data-feather="log-in"></i> {{__('locale.labels.two_factor_authentication')}}
                     </a>
                 </li>
@@ -51,31 +58,67 @@
 
             @if($user->active_portal == 'customer')
                 <li class="nav-item">
-                    <a class="nav-link {{ old('tab') == 'information' ? 'active':null }}" id="information-tab" data-bs-toggle="tab" href="#information" aria-controls="information" role="tab" aria-selected="false">
+                    <a class="nav-link {{ old('tab') == 'information' ? 'active':null }}" id="information-tab"
+                       data-bs-toggle="tab" href="#information" aria-controls="information" role="tab"
+                       aria-selected="false">
                         <i data-feather="info"></i>{{__('locale.labels.information')}}
+                    </a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link {{ old('tab') == 'webhook' ? 'active':null }}" id="webhook-tab"
+                       data-bs-toggle="tab" href="#webhook" aria-controls="webhook" role="tab" aria-selected="false">
+                        <i data-feather="link"></i> {{__('locale.developers.webhook_url')}}
                     </a>
                 </li>
             @endif
 
+
+
+            @if(config('app.trai_dlt') == 1
+                && isset($user->customer)
+                && $user->customer->activeSubscription()?->plan?->is_dlt)
+                {{--Entity ID--}}
+                <li class="nav-item">
+                    <a class="nav-link {{ old('tab') == 'dlt_entity_id' ? 'active':null }}"
+                       id="dlt_entity_id-tab" data-bs-toggle="tab" href="#dlt_entity_id"
+                       aria-controls="dlt_entity_id" role="tab" aria-selected="false">
+                        <i data-feather="key" class="font-medium-3 me-50"></i>
+                        <span class="fw-bold">{{ __('locale.labels.dlt') }} {{ __('locale.labels.entity_id') }}</span>
+                    </a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link {{ old('tab') == 'dlt_telemarketer_id' ? 'active':null }}"
+                       id="dlt_telemarketer_id-tab" data-bs-toggle="tab" href="#dlt_telemarketer_id"
+                       aria-controls="dlt_telemarketer_id" role="tab" aria-selected="false">
+                        <i data-feather="headphones" class="font-medium-3 me-50"></i>
+                        <span class="fw-bold">{{ __('locale.labels.dlt') }} {{ __('locale.labels.telemarketer_id') }}</span>
+                    </a>
+                </li>
+            @endif
 
         </ul>
 
 
         <div class="tab-content">
 
-            <div class="tab-pane @if ((old('tab') == 'account' || old('tab') == null) && request()->input('tab') == null) active @endif" id="account" aria-labelledby="account-tab" role="tabpanel">
+            <div class="tab-pane @if ((old('tab') == 'account' || old('tab') == null) && request()->input('tab') == null) active @endif"
+                 id="account" aria-labelledby="account-tab" role="tabpanel">
                 <!-- users edit account form start -->
                 @include('auth.profile._accounts')
                 <!-- users edit account form ends -->
             </div>
 
-            <div class="tab-pane {{ old('tab') == 'security' ? 'active':null }}" id="security" aria-labelledby="security-tab" role="tabpanel">
+            <div class="tab-pane {{ old('tab') == 'security' ? 'active':null }}" id="security"
+                 aria-labelledby="security-tab" role="tabpanel">
                 <!-- users edit Info form start -->
                 @include('auth.profile._security')
                 <!-- users edit Info form ends -->
             </div>
 
-            <div class="tab-pane {{ request()->input('tab') == 'notification' ? 'active':null }}" id="notification" aria-labelledby="notification-tab" role="tabpanel">
+            <div class="tab-pane {{ request()->input('tab') == 'notification' ? 'active':null }}" id="notification"
+                 aria-labelledby="notification-tab" role="tabpanel">
                 <!-- users edit Info form start -->
                 @include('auth.profile._notifications')
                 <!-- users edit Info form ends -->
@@ -83,19 +126,46 @@
 
 
             @if($user->active_portal == 'customer')
-                <div class="tab-pane {{ old('tab') == 'information' ? 'active':null }}" id="information" aria-labelledby="information-tab" role="tabpanel">
+                <div class="tab-pane {{ old('tab') == 'information' ? 'active':null }}" id="information"
+                     aria-labelledby="information-tab" role="tabpanel">
                     <!-- users edit Info form start -->
                     @include('auth.profile._information')
                     <!-- users edit Info form ends -->
                 </div>
+
+                <div class="tab-pane {{ old('tab') == 'webhook' ? 'active': null }}" id="webhook"
+                     aria-labelledby="webhook-tab" role="tabpanel">
+                    <!-- users edit Info form start -->
+                    @include('auth.profile._webhook')
+                    <!-- users edit Info form ends -->
+                </div>
+
             @endif
 
 
             @if(config('app.two_factor'))
-                <div class="tab-pane {{ old('tab') == 'two_factor' ? 'active':null }}" id="two-factor" aria-labelledby="two-factor-tab" role="tabpanel">
+                <div class="tab-pane {{ old('tab') == 'two_factor' ? 'active':null }}" id="two-factor"
+                     aria-labelledby="two-factor-tab" role="tabpanel">
                     @include('auth.profile._two_factor_authentication')
                 </div>
             @endif
+
+
+
+            @if(config('app.trai_dlt') == 1
+                && isset($user->customer)
+                && $user->customer->activeSubscription()?->plan?->is_dlt)
+                <div class="tab-pane {{ old('tab') == 'dlt_entity_id' ? 'active':null }}"
+                     id="dlt_entity_id" aria-labelledby="dlt_entity_id-tab" role="tabpanel">
+                    @include('auth.profile._dlt_entity_id')
+                </div>
+
+                <div class="tab-pane {{ old('tab') == 'dlt_telemarketer_id' ? 'active':null }}"
+                     id="dlt_telemarketer_id" aria-labelledby="dlt_telemarketer_id-tab" role="tabpanel">
+                    @include('auth.profile._dlt_telemarketer_id')
+                </div>
+            @endif
+
 
         </div>
     </section>
@@ -180,6 +250,11 @@
                         rtl: isRtl
                     });
                 }
+
+              // Fix: Replace icons after redraw
+              setTimeout(() => {
+                feather.replace();
+              }, 100); // slight delay to ensure DOM update completes
             }
 
             // init table dom

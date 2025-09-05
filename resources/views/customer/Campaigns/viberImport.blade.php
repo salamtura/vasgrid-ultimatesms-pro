@@ -13,16 +13,16 @@
     <link rel="stylesheet" href="{{ asset(mix('css/base/plugins/forms/pickers/form-flat-pickr.css')) }}">
 
     <style>
-        .customized_select2 .select2-selection--multiple {
+        .customized_select2 .select2-selection--multiple,
+        .customized_select2 .select2-selection--single,
+        .input_sender_id {
             border-left: 0;
             border-radius: 0 4px 4px 0;
             min-height: 2.75rem !important;
         }
 
-        .customized_select2 .select2-selection--single, .input_sender_id {
-            border-left: 0;
-            border-radius: 0 4px 4px 0;
-            min-height: 2.75rem !important;
+        .input-group > div.position-relative {
+            flex-grow: 1;
         }
     </style>
 
@@ -38,13 +38,15 @@
                     <div class="card-content">
                         <div class="card-body">
 
-                            <form class="form form-vertical" action="{{ route('customer.viber.import') }}" method="post" enctype="multipart/form-data">
+                            <form class="form form-vertical" action="{{ route('customer.viber.import') }}" method="post"
+                                  enctype="multipart/form-data">
                                 @csrf
                                 <div class="row">
                                     <div class="col-12">
                                         <div class="mb-1">
                                             <p class="text-uppercase">{{ __('locale.labels.sample_file') }}</p>
-                                            <a href="{{route('sample.file')}}" class="btn btn-primary px-1 py-1 waves-effect waves-light btn-md fw-bold">
+                                            <a href="{{route('sample.file')}}"
+                                               class="btn btn-primary px-1 py-1 waves-effect waves-light btn-md fw-bold">
                                                 <i data-feather="file-text"></i> {{ __('locale.labels.download_sample_file') }}
                                             </a>
 
@@ -53,7 +55,8 @@
 
                                     <div class="col-12">
                                         <div class="mb-1">
-                                            <label for="name" class="required form-label">{{ __('locale.labels.name') }}</label>
+                                            <label for="name"
+                                                   class="required form-label">{{ __('locale.labels.name') }}</label>
                                             <input type="text"
                                                    id="name"
                                                    class="form-control @error('name') is-invalid @enderror"
@@ -69,10 +72,12 @@
                                     @if($sendingServers->count() > 0)
                                         <div class="col-12">
                                             <div class="mb-1">
-                                                <label for="sending_server" class="form-label required">{{ __('locale.labels.sending_server') }}</label>
-                                                <select class="select2 form-select" name="sending_server" id="sending_server">
+                                                <label for="sending_server"
+                                                       class="form-label required">{{ __('locale.labels.sending_server') }}</label>
+                                                <select class="select2 form-select" name="sending_server"
+                                                        id="sending_server">
                                                     @foreach($sendingServers as $server)
-                                                        @if(isset($server->sendingServer) && $server->sendingServer->viber)
+                                                        @if(isset($server->sendingServer) && $server->sendingServer->status == 1 && $server->sendingServer->viber)
                                                             <option value="{{$server->sendingServer->id}}"> {{ $server->sendingServer->name }}</option>
                                                         @endif
                                                     @endforeach
@@ -93,17 +98,26 @@
                                             </div>
                                             <div class="col-md-6 col-12 customized_select2">
                                                 <div class="mb-1">
-                                                    <label for="sender_id_check" class="form-label">{{ __('locale.labels.sender_id') }}</label>
+                                                    <label for="sender_id_check"
+                                                           class="form-label">{{ __('locale.labels.sender_id') }}
+                                                        <a class="text-success text-decoration-underline mx-1 text-uppercase cursor-pointer text"
+                                                           href="{{ route('customer.senderid.request') }}"
+                                                           target="__blank">{{ __('locale.labels.request_new') }}</a>
+                                                    </label>
                                                     <div class="input-group">
                                                         <div class="input-group-text">
                                                             <div class="form-check">
-                                                                <input type="radio" class="form-check-input sender_id" name="originator" checked value="sender_id" id="sender_id_check"/>
-                                                                <label class="form-check-label" for="sender_id_check"></label>
+                                                                <input type="radio" class="form-check-input sender_id"
+                                                                       name="originator" checked value="sender_id"
+                                                                       id="sender_id_check" />
+                                                                <label class="form-check-label"
+                                                                       for="sender_id_check"></label>
                                                             </div>
                                                         </div>
 
                                                         <div style="width: 17rem">
-                                                            <select class="form-select select2" id="sender_id" name="sender_id[]">
+                                                            <select class="form-select select2" id="sender_id"
+                                                                    name="sender_id[]">
                                                                 @foreach($sender_ids as $sender_id)
                                                                     <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
                                                                 @endforeach
@@ -117,19 +131,35 @@
                                                 <div class="col-md-6 col-12 customized_select2">
 
                                                     <div class="mb-1">
-                                                        <label for="sender_id" class="form-label">{{ __('locale.labels.sender_id') }}</label>
+                                                        <label for="sender_id"
+                                                               class="form-label">{{ __('locale.labels.sender_id') }}
+                                                            <span class="text-success font-small-1 text-uppercase text">
+                                                                ({{ __('locale.labels.select_one_or_insert_your_own') }})
+                                                            </span>
+                                                        </label>
                                                         <div class="input-group">
                                                             <div class="input-group-text">
                                                                 <div class="form-check">
-                                                                    <input type="radio" class="form-check-input sender_id" name="originator" checked value="sender_id" id="sender_id_check"/>
-                                                                    <label class="form-check-label" for="sender_id_check"></label>
+                                                                    <input type="radio"
+                                                                           class="form-check-input sender_id"
+                                                                           name="originator" checked value="sender_id"
+                                                                           id="sender_id_check" />
+                                                                    <label class="form-check-label"
+                                                                           for="sender_id_check"></label>
                                                                 </div>
                                                             </div>
 
                                                             <div style="width: 17rem">
-                                                                <input type="text" id="sender_id"
-                                                                       class="form-control input_sender_id @error('sender_id') is-invalid @enderror"
-                                                                       name="sender_id[]">
+                                                                <select class="form-select max-length input_sender_id"
+                                                                        multiple
+                                                                        id="sender_id_custom"
+                                                                        name="sender_id[]">
+                                                                    @if(isset($sender_ids))
+                                                                        @foreach($sender_ids as $sender_id)
+                                                                            <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
+                                                                        @endforeach
+                                                                    @endif
+                                                                </select>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -138,10 +168,25 @@
                                             @else
                                                 <div class="col-12">
                                                     <div class="mb-1">
-                                                        <label for="sender_id" class="form-label">{{__('locale.labels.sender_id')}}</label>
-                                                        <input type="text" id="sender_id"
-                                                               class="form-control @error('sender_id') is-invalid @enderror"
-                                                               name="sender_id[]">
+                                                        <label for="sender_id"
+                                                               class="form-label">{{__('locale.labels.sender_id')}}
+
+                                                            <span class="text-success font-small-1 text-uppercase text">
+                                                                ({{ __('locale.labels.select_one_or_insert_your_own') }})
+                                                            </span>
+
+                                                        </label>
+                                                        <select class="form-select max-length input_sender_id"
+                                                                multiple
+                                                                id="sender_id_custom"
+                                                                name="sender_id[]">
+                                                            @if(isset($sender_ids))
+                                                                @foreach($sender_ids as $sender_id)
+                                                                    <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
+                                                                @endforeach
+                                                            @endif
+
+                                                        </select>
                                                         @error('sender_id')
                                                         <p><small class="text-danger">{{ $message }}</small></p>
                                                         @enderror
@@ -154,17 +199,26 @@
                                     @can('view_numbers')
                                         <div class="col-md-6 col-12 customized_select2">
                                             <div class="mb-1">
-                                                <label for="phone_number" class="form-label">{{ __('locale.menu.Phone Numbers') }}</label>
+                                                <label for="phone_number"
+                                                       class="form-label">{{ __('locale.menu.Phone Numbers') }}
+                                                    <a class="text-success text-decoration-underline mx-1 text-uppercase cursor-pointer text"
+                                                       href="{{ route('customer.numbers.buy') }}"
+                                                       target="__blank">{{ __('locale.labels.request_new') }}</a>
+                                                </label>
                                                 <div class="input-group">
                                                     <div class="input-group-text">
                                                         <div class="form-check">
-                                                            <input type="radio" class="form-check-input phone_number" value="phone_number" name="originator" id="phone_number_check"/>
-                                                            <label class="form-check-label" for="phone_number_check"></label>
+                                                            <input type="radio" class="form-check-input phone_number"
+                                                                   value="phone_number" name="originator"
+                                                                   id="phone_number_check" />
+                                                            <label class="form-check-label"
+                                                                   for="phone_number_check"></label>
                                                         </div>
                                                     </div>
 
                                                     <div style="width: 17rem">
-                                                        <select class="form-select select2" disabled id="phone_number" name="phone_number[]" multiple>
+                                                        <select class="form-select select2" disabled id="phone_number"
+                                                                name="phone_number[]" multiple>
                                                             @foreach($phone_numbers as $number)
                                                                 <option value="{{ $number->number }}"> {{ $number->number }} </option>
                                                             @endforeach
@@ -175,11 +229,15 @@
                                         </div>
                                     @endcan
 
+
                                     <div class="col-12">
                                         <div class="mb-1">
-                                            <label for="import_file" class="form-label">{{ __('locale.labels.import_file') }}</label>
+                                            <label for="import_file"
+                                                   class="form-label">{{ __('locale.labels.import_file') }}</label>
                                             <div class="us-file-zone us-clickable">
-                                                <input type="file" name="import_file" class="us-file upload-file" id="import_file" accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
+                                                <input type="file" name="import_file" class="us-file upload-file"
+                                                       id="import_file"
+                                                       accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
                                                 <div class="us-file-message">{{__('locale.filezone.click_here_to_upload')}}</div>
                                                 <div class="us-file-footer">
                                                     {!! __('locale.campaigns.import_file_description') !!}
@@ -198,16 +256,20 @@
                                     <div class="col-12">
                                         <div class="mb-1">
                                             <div class="form-check form-check-inline">
-                                                <input type="checkbox" checked value="true" class="form-check-input" name="header">
-                                                <label class="form-check-label">{{ __('locale.filezone.file_contains_header_row') }}?</label>
+                                                <input type="checkbox" checked value="true" class="form-check-input"
+                                                       name="header">
+                                                <label class="form-check-label">{{ __('locale.filezone.file_contains_header_row') }}
+                                                    ?</label>
                                             </div>
                                         </div>
                                     </div>
 
                                     <div class="col-12">
                                         <div class="mb-1">
-                                            <label for="mms_file" class="form-label">{{__('locale.labels.mms_file')}}</label>
-                                            <input type="file" name="mms_file" class="form-control" id="mms_file" accept="image/*,video/*"/>
+                                            <label for="mms_file"
+                                                   class="form-label">{{__('locale.labels.mms_file')}}</label>
+                                            <input type="file" name="mms_file" class="form-control" id="mms_file"
+                                                   accept="image/*,video/*" />
                                             @error('mms_file')
                                             <div class="text-danger">
                                                 {{ $message }}
@@ -220,8 +282,10 @@
                                     <div class="col-12">
                                         <div class="mb-1">
                                             <div class="form-check form-check-inline">
-                                                <input type="checkbox" class="form-check-input schedule" value="true" name="schedule" {{ old('schedule') == true ? "checked" : null }}>
-                                                <label class="form-check-label">{{__('locale.campaigns.schedule_campaign')}}?</label>
+                                                <input type="checkbox" class="form-check-input schedule" value="true"
+                                                       name="schedule" {{ old('schedule') == true ? "checked" : null }}>
+                                                <label class="form-check-label">{{__('locale.campaigns.schedule_campaign')}}
+                                                    ?</label>
                                             </div>
                                         </div>
                                     </div>
@@ -231,8 +295,10 @@
                                 <div class="row schedule_time">
                                     <div class="col-md-6">
                                         <div class="mb-1">
-                                            <label for="schedule_date" class="form-label">{{ __('locale.labels.date') }}</label>
-                                            <input type="text" id="schedule_date" name="schedule_date" class="form-control schedule_date" placeholder="YYYY-MM-DD"/>
+                                            <label for="schedule_date"
+                                                   class="form-label">{{ __('locale.labels.date') }}</label>
+                                            <input type="text" id="schedule_date" name="schedule_date"
+                                                   class="form-control schedule_date" placeholder="YYYY-MM-DD" />
                                             @error('schedule_date')
                                             <p><small class="text-danger">{{ $message }}</small></p>
                                             @enderror
@@ -242,7 +308,8 @@
                                     <div class="col-md-6">
                                         <div class="mb-1">
                                             <label for="time" class="form-label">{{ __('locale.labels.time') }}</label>
-                                            <input type="text" id="time" class="form-control flatpickr-time text-start" name="schedule_time" placeholder="HH:MM"/>
+                                            <input type="text" id="time" class="form-control flatpickr-time text-start"
+                                                   name="schedule_time" placeholder="HH:MM" />
                                             @error('schedule_time')
                                             <p><small class="text-danger">{{ $message }}</small></p>
                                             @enderror
@@ -251,7 +318,8 @@
 
                                     <div class="col-12">
                                         <div class="mb-1">
-                                            <label for="timezone" class="form-label">{{__('locale.labels.timezone')}}</label>
+                                            <label for="timezone"
+                                                   class="form-label">{{__('locale.labels.timezone')}}</label>
                                             <select class="form-select select2" id="timezone" name="timezone">
                                                 @foreach(\App\Library\Tool::allTimeZones() as $timezone)
                                                     <option value="{{$timezone['zone']}}" {{ Auth::user()->timezone == $timezone['zone'] ? 'selected': null }}> {{ $timezone['text'] }}</option>
@@ -268,7 +336,8 @@
                                     <div class="col-12">
                                         <input type="hidden" value="viber" name="sms_type" id="sms_type">
                                         <input type="hidden" value="{{$plan_id}}" name="plan_id">
-                                        <button type="submit" class="btn btn-primary mt-1 mb-1"><i data-feather="send"></i> {{ __('locale.buttons.import') }}
+                                        <button type="submit" class="btn btn-primary mt-1 mb-1"><i
+                                                    data-feather="send"></i> {{ __('locale.buttons.import') }}
                                         </button>
                                     </div>
                                 </div>
@@ -292,74 +361,87 @@
 
 @section('page-script')
     <script>
-        $(document).ready(function () {
+      $(document).ready(function() {
 
-            $("body").on("change", ".upload-file", function (e) {
-                if ($(this).val() !== '') {
-                    $('.us-file-message').addClass('us-file-message-done');
-                } else {
-                    $('.us-file-message').removeClass('us-file-message-done');
-                }
+        $("body").on("change", ".upload-file", function(e) {
+          if ($(this).val() !== "") {
+            $(".us-file-message").addClass("us-file-message-done");
+          } else {
+            $(".us-file-message").removeClass("us-file-message-done");
+          }
 
-            });
-
-            $('.schedule_date').flatpickr({
-                minDate: "today",
-                dateFormat: "Y-m-d",
-                defaultDate: "{{ date('Y-m-d') }}",
-            });
-
-            $('.flatpickr-time').flatpickr({
-                enableTime: true,
-                noCalendar: true,
-                dateFormat: "H:i",
-                defaultDate: "{{ \Carbon\Carbon::now()->setTimezone(config('app.timezone'))->format('H:i') }}",
-            });
-
-            $(".sender_id").on("click", function () {
-                $("#sender_id").prop("disabled", !this.checked);
-                $("#phone_number").prop("disabled", this.checked);
-            });
-
-            $(".phone_number").on("click", function () {
-                $("#phone_number").prop("disabled", !this.checked);
-                $("#sender_id").prop("disabled", this.checked);
-            });
-
-
-            let schedule = $('.schedule'),
-                scheduleTime = $(".schedule_time");
-
-            if (schedule.prop('checked') === true) {
-                scheduleTime.show();
-            } else {
-                scheduleTime.hide();
-            }
-
-            schedule.change(function () {
-                scheduleTime.fadeToggle();
-            });
-
-
-            $(".select2").each(function () {
-                let $this = $(this);
-                $this.wrap('<div class="position-relative"></div>');
-                $this.select2({
-                    // the following code is used to disable x-scrollbar when click in select input and
-                    // take 100% width in responsive also
-                    dropdownAutoWidth: true,
-                    width: '100%',
-                    dropdownParent: $this.parent()
-                });
-            });
-
-            let firstInvalid = $('form').find('.is-invalid').eq(0);
-
-            if (firstInvalid.length) {
-                $('body, html').stop(true, true).animate({
-                    'scrollTop': firstInvalid.offset().top - 200 + 'px'
-                }, 200);
-            }
         });
+
+        $(".schedule_date").flatpickr({
+          minDate: "today",
+          dateFormat: "Y-m-d",
+          defaultDate: "{{ date('Y-m-d') }}"
+        });
+
+        $(".flatpickr-time").flatpickr({
+          enableTime: true,
+          noCalendar: true,
+          dateFormat: "H:i",
+          defaultDate: "{{ \Carbon\Carbon::now()->setTimezone(config('app.timezone'))->format('H:i') }}"
+        });
+
+        $(".sender_id").on("click", function() {
+          $("#sender_id").prop("disabled", !this.checked);
+          $("#phone_number").prop("disabled", this.checked);
+        });
+
+        $(".phone_number").on("click", function() {
+          $("#phone_number").prop("disabled", !this.checked);
+          $("#sender_id").prop("disabled", this.checked);
+        });
+
+
+        let schedule = $(".schedule"),
+          scheduleTime = $(".schedule_time");
+
+        if (schedule.prop("checked") === true) {
+          scheduleTime.show();
+        } else {
+          scheduleTime.hide();
+        }
+
+        schedule.change(function() {
+          scheduleTime.fadeToggle();
+        });
+
+
+        $(".select2").each(function() {
+          let $this = $(this);
+          $this.wrap("<div class=\"position-relative\"></div>");
+          $this.select2({
+            // the following code is used to disable x-scrollbar when click in select input and
+            // take 100% width in responsive also
+            dropdownAutoWidth: true,
+            width: "100%",
+            dropdownParent: $this.parent()
+          });
+        });
+
+
+        $("#sender_id_custom").select2({
+          tags: true,  // Allows new values
+          autofocus: true,
+          maximumSelectionLength: 1,
+          language: {
+            maximumSelected: function() {
+              return "{{ __('locale.labels.single_sender_id') }}";
+            }
+          }
+        });
+
+
+        let firstInvalid = $("form").find(".is-invalid").eq(0);
+
+        if (firstInvalid.length) {
+          $("body, html").stop(true, true).animate({
+            "scrollTop": firstInvalid.offset().top - 200 + "px"
+          }, 200);
+        }
+      });
     </script>
 @endsection

@@ -5,7 +5,6 @@
     use AlibabaCloud\Client\AlibabaCloud;
     use AlibabaCloud\Client\Exception\ClientException;
     use AlibabaCloud\Client\Exception\ServerException;
-    use App\Library\SmsBuilder;
     use App\Library\SMSCounter;
     use App\Library\Tool;
     use Aws\Sns\Exception\SnsException;
@@ -22,14 +21,25 @@
     use Illuminate\Contracts\Foundation\Application;
     use Illuminate\Contracts\Translation\Translator;
     use Illuminate\Database\Eloquent\Model;
+    use Illuminate\Http\Client\ConnectionException;
+    use Illuminate\Support\Facades\Http;
     use libphonenumber\NumberParseException;
     use libphonenumber\PhoneNumberUtil;
     use Plivo\Exceptions\PlivoResponseException;
     use Plivo\RestClient;
     use Sendpulse\RestApi\ApiClient;
     use Sendpulse\RestApi\Storage\FileStorage;
-    use smpp\Smpp;
-    use smpp\Tag;
+    use Smpp\ClientBuilder;
+    use Smpp\Configs\SmppConfig;
+    use Smpp\Configs\SocketTransportConfig;
+    use Smpp\Exceptions\ClosedTransportException;
+    use Smpp\Exceptions\SmppException;
+    use Smpp\Exceptions\SocketTransportException;
+    use Smpp\Pdu\Address;
+    use Smpp\Pdu\Tag;
+    use Smpp\Smpp;
+    use Smpp\Transport\NonBlockingReadStrategy;
+    use Smpp\Transport\RetryableReadDecorator;
     use stdClass;
     use Twilio\Exceptions\ConfigurationException;
     use Twilio\Exceptions\TwilioException;
@@ -39,11 +49,23 @@
 
     class SendCampaignSMS extends Model
     {
+
+
+        public static function generateHash(array $chain)
+        {
+            // Convert array to comma-separated string
+            $inputString = implode(",", $chain);
+
+            // Generate SHA256 hash
+            return hash("sha256", $inputString);
+        }
+
         /**
          * send plain message
          *
          *
          * @return array|Application|Translator|string|null
+         * @throws ConnectionException
          */
         public function sendPlainSMS($data)
         {
@@ -221,62 +243,208 @@
                 curl_close($ch);
             } else if ($sending_server->type == 'smpp') {
 
-                $sender_id = $data['sender_id'];
-                $message   = $data['message'];
+                $senderId = $data['sender_id'];
+                $message  = $data['message'];
 
-                if ($sending_server->source_addr_ton != 5) {
-                    $source_ton = $sending_server->source_addr_ton;
-                } else if (ctype_digit($sender_id) && strlen($sender_id) <= 8) {
-                    $source_ton = Smpp::TON_NETWORKSPECIFIC;
-                } else if (ctype_digit($sender_id) && (strlen($sender_id) <= 15 && strlen($sender_id) >= 10)) {
-                    $source_ton = Smpp::TON_INTERNATIONAL;
-                } else {
-                    $source_ton = Smpp::TON_ALPHANUMERIC;
-                }
+// Determine source TON
+                $sourceTon = match (true) {
+                    $sending_server->source_addr_ton !== 5 => $sending_server->source_addr_ton,
+                    ctype_digit($senderId) && strlen($senderId) <= 8 => Smpp::TON_NETWORKSPECIFIC,
+                    ctype_digit($senderId) && strlen($senderId) >= 10 && strlen($senderId) <= 15 => Smpp::TON_INTERNATIONAL,
+                    default => Smpp::TON_ALPHANUMERIC,
+                };
 
-                if ($sending_server->dest_addr_ton != 1) {
-                    $destination_ton = $sending_server->dest_addr_ton;
-                } else {
-                    $destination_ton = Smpp::TON_INTERNATIONAL;
-                }
+// Determine destination TON
+                $destinationTon = $sending_server->dest_addr_ton !== 1
+                    ? $sending_server->dest_addr_ton
+                    : Smpp::TON_INTERNATIONAL;
 
+// Prepare TRAI DLT tags
                 $tags = null;
-                if (config('app.trai_dlt') && $sending_server->c1 != null) {
+
+                if (
+                    config('app.trai_dlt') &&
+                    ! empty($data['dlt_entity_id']) &&
+                    ! empty($data['dlt_template_id'])
+                ) {
                     $tags = [
-                        new Tag(0x1400, $sending_server->c1),
+                        new Tag(0x1400, $data['dlt_entity_id']),
                         new Tag(0x1401, $data['dlt_template_id']),
                     ];
+
+                    if ( ! empty($data['dlt_telemarketer_id'])) {
+                        $tmData = $data['dlt_telemarketer_id'];
+
+                        if (is_string($tmData)) {
+                            $decoded = json_decode($tmData, true);
+                            $tmData  = json_last_error() === JSON_ERROR_NONE ? $decoded : [$tmData];
+                        }
+
+                        $tmData = is_array($tmData) ? $tmData : [$tmData];
+                        $hash   = self::generateHash($tmData);
+
+                        if ($hash) {
+                            $tags[] = new Tag(0x1402, $hash);
+                        }
+                    }
                 }
 
                 try {
 
-                    if ($sms_type == 'unicode') {
-                        $output = (new SmsBuilder($sending_server->api_link, $sending_server->port, $sending_server->username, $sending_server->password, $tags))
-                            ->setSender($data['sender_id'], $source_ton)
-                            ->setRecipient($phone, $destination_ton)
-                            ->sendMessage($message, true);
-                    } else {
-                        $output = (new SmsBuilder($sending_server->api_link, $sending_server->port, $sending_server->username, $sending_server->password, $tags))
-                            ->setSender($data['sender_id'], $source_ton)
-                            ->setRecipient($phone, $destination_ton)
-                            ->sendMessage($message);
+                    $transportConfig = new SocketTransportConfig();
+                    $transportConfig->setReadStrategy(new RetryableReadDecorator(new NonBlockingReadStrategy(), 5, 200))->setForceIpv4(true)->setDefaultSendTimeout(10000);
+
+                    $smppConfig = new SmppConfig();
+                    $smppConfig->setAddressNumberingPlanIndicator(Smpp::NPI_E164); // Explicitly set NPI
+                    $smppConfig->setSystemType($sending_server->c2);
+
+
+
+                    $client = ClientBuilder::createForSockets(["{$sending_server->api_link}:{$sending_server->port}"], $transportConfig)
+                        ->setClientConfig($smppConfig)  // Apply configuration
+                        ->setCredentials($sending_server->username, $sending_server->password)
+                        ->buildClient();
+
+
+                    $client->transport->open();
+
+
+                    $client->bindTransceiver();
+
+                    $from = new Address($senderId, $sourceTon);
+                    $to   = new Address($phone, $destinationTon, Smpp::NPI_E164);
+
+                    $options = [
+                        'from'    => $from,
+                        'to'      => $to,
+                        'message' => $message,
+                        'tags'    => $tags,
+                    ];
+
+                    if ($sms_type === 'unicode') {
+                        $options['dataCoding'] = Smpp::DATA_CODING_UCS2;
                     }
 
-                    if ($output || str_contains($output, '0x6') || str_contains($output, 'Bound State')) {
+                    $output = $client->sendSMS(...$options);
+                    $client->close();
+
+
+                    if ($output) {
                         $get_sms_status = $customer_status = 'Delivered';
                     } else {
-                        $get_sms_status = $customer_status = __('locale.labels.failed');
+                        $get_sms_status = $customer_status = match (strtolower((string) $output)) {
+                            '0' => 'Delivered',
+                            '1' => 'Message Length is invalid',
+                            '2' => 'Command Length is invalid',
+                            '3' => 'Invalid Command ID',
+                            '4' => 'Incorrect BIND Status for given command',
+                            '5' => 'ESME Already in Bound State',
+                            '6' => 'Invalid Priority Flag',
+                            '7' => 'Invalid Registered Delivery Flag',
+                            '8' => 'System Error',
+                            '10' => 'Invalid Source Address',
+                            '11' => 'Invalid Destination Address',
+                            '12' => 'Message ID is invalid',
+                            '13' => 'Bind Failed',
+                            '14' => 'Invalid Password',
+                            '15' => 'Invalid System ID',
+                            '0x11' => 'Cancel SM Failed',
+                            '0x13' => 'Replace SM Failed',
+                            '0x15' => 'Invalid Service Type',
+                            '0x33' => 'Invalid number of destinations',
+                            '0x34' => 'Invalid Distribution List name',
+                            '0x40' => 'Destination flag is invalid (submit_multi)',
+                            '0x42' => 'Submit w/replace unsupported or inappropriate',
+                            '0x43' => 'Invalid esm_class field data',
+                            '0x44' => 'Cannot Submit to Distribution List',
+                            '0x45' => 'submit_sm/data_sm/submit_multi failed',
+                            '0x48' => 'Invalid Source address TON',
+                            '0x49' => 'Invalid Source address NPI',
+                            '0x51' => 'Invalid Destination address NPI',
+                            '0x53' => 'Invalid system_type field',
+                            '0x54' => 'Invalid replace_if_present flag',
+                            '0x55' => 'Invalid number of messages',
+                            '0x58' => 'Throttling error (ESME exceeded limits)',
+                            '0x61' => 'Invalid Scheduled Delivery Time',
+                            '0x62' => 'Invalid message validity period',
+                            '0x63' => 'Predefined Message ID is Invalid',
+                            '0x65' => 'ESME Receiver Permanent App Error',
+                            '0x66' => 'ESME Receiver Reject Message Error',
+                            '0x67' => 'Query_Sm request failed',
+                            '0xc0' => 'Error in optional part of the PDU Body',
+                            '0xc1' => 'TLV not allowed',
+                            '0xc2' => 'Invalid Parameter Length',
+                            '0xc3' => 'Expected TLV missing',
+                            '0xc4' => 'Invalid TLV Value',
+                            '0xfe' => 'Transaction Delivery Failure',
+                            '0xff' => 'Unknown Error',
+                            '0x100' => 'ESME Not authorized to use specified service type',
+                            '0x101' => 'ESME Prohibited from using operation (Blacklisted)',
+                            '0x102' => 'Specified service type is unavailable',
+                            '0x103' => 'Specified service type is denied',
+                            '0x105' => 'Source Address Sub unit is Invalid',
+                            '0x106' => 'Destination Address Sub unit is Invalid',
+                            '0x107' => 'Broadcast Frequency Interval is invalid',
+                            '0x108' => 'Broadcast Alias Name is invalid',
+                            '0x109' => 'Broadcast Area Format is invalid',
+                            '0x10a' => 'Number of Broadcast Areas is invalid',
+                            '0x10b' => 'Broadcast Content Type is invalid',
+                            '0x10c' => 'Broadcast Message Class is invalid',
+                            '0x10d' => 'Broadcast_sm operation failed',
+                            '0x10f' => 'Cancel_broadcast_sm operation failed',
+                            '0x110' => 'Number of Repeated Broadcasts is invalid',
+                            '0x111' => 'Broadcast Service Group is invalid',
+                            '0x112' => 'Broadcast Channel Indicator is invalid',
+                            '0x15f95' => 'Local Exception. Check LastException property',
+                            '439' => 'Country Undef',
+                            '43a' => 'Invalid Network',
+                            '43b' => 'Price Undefined',
+                            '43c' => 'Expired (Loss Protection)',
+                            '43d' => 'Route undef',
+                            '43e' => 'Failover Route Undef',
+                            '43f' => 'Failover expired',
+                            '440' => 'Failover Price Undef',
+                            '441' => 'Failover Failed',
+                            '442' => 'Account Validity Expired',
+                            '443' => 'Encoding error',
+                            '444' => 'OA/DA Error',
+                            '445' => 'Queue Message Expired',
+                            '446' => 'Invalid HTTP gateway config',
+                            '417' => 'User account inactive',
+                            '0x400' => 'User Account Locked',
+                            '0x401' => 'Insufficient balance',
+                            '0x402' => 'Template Mismatch',
+                            '0x405' => 'Invalid sender id',
+                            '0x40b' => 'No active connection',
+                            '0x40c' => 'Queue server error',
+                            '0x40d' => 'Cache server error',
+                            '0x40e' => 'Invalid connection state',
+                            '0x40f' => 'Smpp timeout',
+                            '0x410' => 'Unknown SMPP error',
+                            '0x411' => 'Final disconnection',
+                            '0x412' => 'Final timeout',
+                            '0x413' => 'No gateway found',
+                            '0x404' => 'Invalid IP',
+                            '0x414' => 'Spam detected',
+                            '110' => 'Error while getting text response',
+                            '111' => 'Error while getting JSON/XML response',
+                            '112' => 'Error while reading response',
+                            '113' => 'Error reading response from result',
+                            '114' => 'Error requesting rest/json api',
+                            '115' => 'Error requesting simple http api',
+                            '116' => 'Error requesting SOAP api',
+                            '1095' => 'Combined SOAP/Simple/RestJson error',
+                            default => __('locale.labels.failed'),
+                        };
+
                     }
-                } catch (Exception $e) {
-                    $get_sms_status  = $e->getMessage();
-                    $customer_status = 'Failed';
+                } catch (SocketTransportException|ClosedTransportException|SmppException|Exception $e) {
+                    $get_sms_status = $customer_status = $e->getMessage();
                 }
 
-                if (str_contains($get_sms_status, '0x9') || str_contains($get_sms_status, '0x6') || str_contains($get_sms_status, 'Bound State')) {
-                    $get_sms_status = $customer_status = 'Delivered';
-                }
             } else {
 
+                $auth_url    = $sending_server->auth_link;
                 $gateway_url = $sending_server->api_link;
 
                 switch ($gateway_name) {
@@ -311,6 +479,7 @@
                             $get_sms_status  = $e->getMessage();
                             $customer_status = 'Rejected';
                         }
+
                         break;
 
                     case SendingServer::TYPE_TWILIOCOPILOT:
@@ -760,8 +929,8 @@
                             $parameters['messages']['indiaDltContentTemplateId'] = $data['dlt_template_id'];
                         }
 
-                        if (isset($sending_server->c1)) {
-                            $parameters['messages']['indiaDltPrincipalEntityId'] = $sending_server->c1;
+                        if (isset($data['dlt_entity_id'])) {
+                            $parameters['messages']['indiaDltPrincipalEntityId'] = $data['dlt_entity_id'];
                         }
 
                         try {
@@ -967,10 +1136,10 @@
                             ];
                         }
 
-                        if (isset($sending_server->c1)) {
+                        if (isset($data['dlt_entity_id'])) {
                             $parameters['MessageAttributes']['AWS.MM.SMS.EntityId'] = [
                                 'DataType'    => 'String',
-                                'StringValue' => $sending_server->c1,
+                                'StringValue' => $data['dlt_entity_id'],
                             ];
                         }
 
@@ -1365,24 +1534,20 @@
                                     ],
                                 ]);
 
-                                $response = curl_exec($curl);
-                                $err      = curl_error($curl);
+                                $getResponse = curl_exec($curl);
 
                                 curl_close($curl);
-
-                                if ($err) {
-                                    $get_sms_status = $err;
-                                } else {
-                                    $response = json_decode($response, true);
-                                    if (isset($response) && is_array($response) && array_key_exists('status', $response)) {
-                                        if ($response['status'] == 'Queued') {
-                                            $get_sms_status = 'Delivered';
-                                        } else {
-                                            $get_sms_status = $response['status'];
-                                        }
+                                $get_response = json_decode($getResponse, true);
+                                if (isset($get_response) && is_array($get_response) && array_key_exists('status', $get_response)) {
+                                    if ($get_response['status'] == 'Queued') {
+                                        $get_sms_status = 'Delivered';
                                     } else {
-                                        $get_sms_status = 'Invalid Request';
+                                        $get_sms_status = $get_response['status'];
                                     }
+                                } else if (str_contains($getResponse, 'Queued')) {
+                                    $get_sms_status = 'Delivered';
+                                } else {
+                                    $get_sms_status = $response;
                                 }
 
                             } else {
@@ -1554,10 +1719,7 @@
 
                     case SendingServer::TYPE_SOLUTIONS4MOBILES:
 
-                        $authEndpoint = 'https://sms.solutions4mobiles.com/apis/auth';
-                        $sendEndpoint = 'https://sms.solutions4mobiles.com/apis/sms/mt/v2/send';
-
-                        $auth_body = (object) [
+                        $auth_body = [
                             'type'     => 'access_token',
                             'username' => $sending_server->username,
                             'password' => $sending_server->password,
@@ -1566,11 +1728,11 @@
                         $auth_curl_params = [
                             CURLOPT_RETURNTRANSFER => true,
                             CURLOPT_POST           => true,
-                            CURLOPT_URL            => $authEndpoint,
+                            CURLOPT_URL            => $auth_url,
                             CURLOPT_CONNECTTIMEOUT => 10,
                             CURLOPT_TIMEOUT        => 10,
                             CURLOPT_HTTPHEADER     => ['cache-control: no-cache', 'content-type: application/json'],
-                            CURLOPT_POSTFIELDS     => json_encode($auth_body),
+                            CURLOPT_POSTFIELDS     => json_encode($auth_body, true),
                         ];
 
                         //Setup request and execute
@@ -1588,7 +1750,7 @@
                             //Send SMS
                             //Setup body
                             $send_body = [
-                                (object) [
+                                [
                                     'to'      => [$phone],
                                     'from'    => $data['sender_id'],
                                     'message' => $message,
@@ -1598,11 +1760,11 @@
                             $send_curl_params = [
                                 CURLOPT_RETURNTRANSFER => true,
                                 CURLOPT_POST           => true,
-                                CURLOPT_URL            => $sendEndpoint,
+                                CURLOPT_URL            => $gateway_url,
                                 CURLOPT_CONNECTTIMEOUT => 10,
                                 CURLOPT_TIMEOUT        => 10,
                                 CURLOPT_HTTPHEADER     => ['cache-control: no-cache', 'content-type: application/json', "Authorization: Bearer $access_token"],
-                                CURLOPT_POSTFIELDS     => json_encode($send_body),
+                                CURLOPT_POSTFIELDS     => json_encode($send_body, true),
                             ];
 
                             //Setup request and execute
@@ -1634,7 +1796,12 @@
                             }
                             curl_close($send_curl);
                         } else {
-                            $get_sms_status = json_decode($result);
+                            $getAuthData = json_decode($result, true);
+                            if (is_array($getAuthData) && array_key_exists('errors', $getAuthData)) {
+                                $get_sms_status = $getAuthData['errors'][0]['message'];
+                            } else {
+                                $get_sms_status = __('locale.labels.failed');
+                            }
                         }
 
                         curl_close($auth_curl);
@@ -2227,6 +2394,8 @@
                                     } else {
                                         $get_sms_status = $output['SMSMessageData']['Message'];
                                     }
+                                } else {
+                                    $get_sms_status = $result;
                                 }
                             }
                             curl_close($ch);
@@ -2278,6 +2447,8 @@
                                     } else {
                                         $get_sms_status = $output['desc'];
                                     }
+                                } else {
+                                    $get_sms_status = $result;
                                 }
                             }
                             curl_close($ch);
@@ -2403,8 +2574,8 @@
                             $parameters['template_id'] = $data['dlt_template_id'];
                         }
 
-                        if (isset($sending_server->c1)) {
-                            $parameters['pe_id'] = $sending_server->c1;
+                        if (isset($data['dlt_entity_id'])) {
+                            $parameters['pe_id'] = $data['dlt_entity_id'];
                         }
 
                         $gateway_url = $gateway_url . '?' . http_build_query($parameters);
@@ -2458,13 +2629,15 @@
                             $get_sms_status = curl_exec($ch);
 
                             if (curl_errno($ch)) {
-                                $get_sms_status = curl_error($ch);
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Failed';
                             } else if (substr_count(strtolower($get_sms_status), 'success') == 1) {
-                                $get_sms_status = 'Delivered';
+                                $get_sms_status = $customer_status = 'Delivered';
                             }
                             curl_close($ch);
                         } catch (Exception $e) {
-                            $get_sms_status = $e->getMessage();
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Failed';
                         }
 
                         break;
@@ -3588,14 +3761,14 @@
                         }
                         break;
 
-                    case 'EasySmsXyz':
+                    case SendingServer::TYPE_EASYSMSXYZ:
 
                         $parameters = [
                             'number'   => $phone,
                             'message'  => $message,
                             'schedule' => null,
                             'key'      => $sending_server->api_key,
-                            'devices'  => '0',
+                            'devices'  => $sending_server->device_id,
                             'type'     => 'sms',
                         ];
 
@@ -3603,6 +3776,9 @@
                         curl_setopt($ch, CURLOPT_URL, $gateway_url);
                         curl_setopt($ch, CURLOPT_POST, true);
                         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                        curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36');
                         curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($parameters));
                         $response = curl_exec($ch);
                         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -3618,15 +3794,18 @@
                                     } else {
                                         $get_sms_status = $response;
                                     }
+                                    $customer_status = 'Failed';
                                 } else {
                                     if ($json['success']) {
-                                        $get_sms_status = 'Delivered';
+                                        $get_sms_status = $customer_status = 'Delivered';
                                     } else {
-                                        $get_sms_status = $json['error']['message'];
+                                        $get_sms_status  = $json['error']['message'];
+                                        $customer_status = 'Failed';
                                     }
                                 }
                             } else {
-                                $get_sms_status = 'Error Code: ' . $httpCode;
+                                $get_sms_status  = 'Error Code: ' . $httpCode;
+                                $customer_status = 'Failed';
                             }
                         }
                         curl_close($ch);
@@ -3734,7 +3913,7 @@
                             'task_num' => 1,
                             'tasks'    => [
                                 [
-                                    'tid'  => str_random(),
+                                    'tid'  => time(),
                                     'from' => $data['sender_id'],
                                     'to'   => $phone,
                                     'sms'  => $message,
@@ -4101,7 +4280,7 @@
                         $parameters = [
                             'recipients' => $phone,
                             'sendmode'   => 0,
-                            'message'    => utf8_decode($message),
+                            'message'    => mb_convert_encoding($message, 'ISO-8859-1', 'UTF-8'),
                             'smstype'    => 'normal',
                             'sendername' => $data['sender_id'],
                         ];
@@ -4269,7 +4448,7 @@
                         }
                         break;
 
-                    case 'TxTria':
+                    case SendingServer::TYPE_TXTRIA:
                         $parameters = [
                             'sys_id'     => $sending_server->c1,
                             'auth_token' => $sending_server->auth_token,
@@ -6041,14 +6220,15 @@
 
                             $get_response = json_decode($response, true);
 
-                            if (is_array($get_response)) {
-                                if (isset($get_response['status']) && $get_response['status'] == 'successful') {
-                                    $get_sms_status = 'Delivered|' . $get_response['report_id'];
+                            if (is_array($get_response) && array_key_exists('status', $get_response)) {
+                                if ($get_response ['status'] == 'error') {
+                                    $get_sms_status  = $get_response['message'];
+                                    $customer_status = __('locale.labels.failed');
                                 } else {
-                                    $get_sms_status = $get_response['message'] ?? 'Submission Failed';
+                                    $get_sms_status = $customer_status = 'Delivered';
                                 }
                             } else {
-                                $get_sms_status = implode(' ', $get_response);
+                                $get_sms_status = $response;
                             }
 
                         } catch (Exception $e) {
@@ -6268,8 +6448,8 @@
 
                                 $get_response = json_decode($response, true);
 
-                                if (is_array($get_response) && array_key_exists('status', $get_response)) {
-                                    if ($get_response['status'] == 'ok') {
+                                if (is_array($get_response) && array_key_exists('code', $get_response)) {
+                                    if ($get_response['code'] == 'ok') {
                                         $get_sms_status = 'Delivered';
                                     } else {
                                         $get_sms_status = $get_response['message'];
@@ -6342,8 +6522,8 @@
                             $parameters['template_id'] = $data['dlt_template_id'];
                         }
 
-                        if (isset($sending_server->c1)) {
-                            $parameters['entity_id'] = $sending_server->c1;
+                        if (isset($data['dlt_entity_id'])) {
+                            $parameters['entity_id'] = $data['dlt_entity_id'];
                             $parameters['route']     = 'dlt_manual';
                             $parameters['sender_id'] = $data['sender_id'];
                         } else {
@@ -6663,13 +6843,15 @@
                                 'Message'     => $message,
                                 'Flash'       => 0,
                                 'ReferenceId' => str_random(10),
-                                'EntityId'    => $sending_server->c2,
                                 'Mobile'      => [$phone],
                             ],
                         ];
 
                         if (isset($data['dlt_template_id'])) {
                             $parameters['Data']['TemplateId'] = $data['dlt_template_id'];
+                        }
+                        if (isset($data['dlt_entity_id'])) {
+                            $parameters['Data']['EntityId'] = $data['dlt_entity_id'];
                         }
 
                         $ch = curl_init();
@@ -7212,14 +7394,24 @@
 
                     case SendingServer::TYPE_CLICKSEND:
 
+                        $sender_id = str_replace(['(', ')', '+', '-', ' '], '', $data['sender_id']);
+                        $phone     = '+' . str_replace(['(', ')', '+', '-', ' '], '', $phone);
+
+                        if (is_numeric($sender_id)) {
+                            $sender_id = '+' . $sender_id;
+                        } else {
+                            $sender_id = $data['sender_id'];
+                        }
+
                         $config = Configuration::getDefaultConfiguration()
                             ->setUsername($sending_server->username)
                             ->setPassword($sending_server->api_key);
 
                         $apiInstance = new SMSApi(new \GuzzleHttp\Client(), $config);
                         $msg         = new SmsMessage();
-                        $msg->setSource($data['sender_id']);
+                        $msg->setSource($sender_id);
                         $msg->setBody($message);
+                        $msg->setFrom($sender_id);
                         $msg->setTo($phone);
 
                         $sms_messages = new SmsMessageCollection();
@@ -7776,8 +7968,8 @@
                             $parameters['DCS'] = 0;
                         }
 
-                        if (isset($sending_server->c1)) {
-                            $parameters['PEID'] = $sending_server->c1;
+                        if (isset($data['dlt_entity_id'])) {
+                            $parameters['PEID'] = $data['dlt_entity_id'];
                         }
 
                         if (isset($data['dlt_template_id'])) {
@@ -8420,6 +8612,7 @@
                     case SendingServer::TYPE_BLACKSMS:
                     case SendingServer::TYPE_ULTIMATESMS:
                         $parameters = [
+                            'api_token' => $sending_server->api_token,
                             'message'   => $message,
                             'recipient' => $phone,
                             'type'      => 'plain',
@@ -8429,18 +8622,19 @@
                             $parameters['sender_id'] = $data['sender_id'];
                         }
 
+
+                        $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
                         $ch = curl_init();
                         curl_setopt($ch, CURLOPT_URL, $gateway_url);
-                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
-                        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
-                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
-                        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                            'Authorization: Bearer ' . $sending_server->api_token,
-                            'Content-Type: application/json',
-                            'Accept: application/json',
-                        ]);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
                         $result = curl_exec($ch);
+
+
                         if (curl_errno($ch)) {
                             $get_sms_status = curl_error($ch);
                         } else {
@@ -8951,6 +9145,7 @@
                         $parameters = [
                             'username'    => $sending_server->username,
                             'password'    => $sending_server->password,
+                            'priority'    => $sending_server->c1,
                             'to'          => $phone,
                             'messagetype' => 'sms.automatic',
                             'message'     => $message,
@@ -9725,8 +9920,8 @@
                             $parameters['route'] = $sending_server->route;
                         }
 
-                        if (isset($sending_server->c1)) {
-                            $parameters['EntityId'] = $sending_server->c1;
+                        if (isset($data['dlt_entity_id'])) {
+                            $parameters['EntityId'] = $data['dlt_entity_id'];
                         }
 
                         if (isset($data['dlt_template_id'])) {
@@ -10197,13 +10392,8 @@
                         } else {
                             $response = json_decode($result, true);
 
-                            if (is_array($response) && array_key_exists('code', $response)) {
-                                if ($response['code'] == 200) {
-                                    $get_sms_status = $customer_status = 'Delivered';
-                                } else {
-                                    $get_sms_status  = $response['message'];
-                                    $customer_status = 'Rejected';
-                                }
+                            if (is_array($response) && array_key_exists('messageID', $response)) {
+                                $get_sms_status = $customer_status = 'Delivered';
                             } else {
                                 $get_sms_status  = 'Unknown Error';
                                 $customer_status = 'Failed';
@@ -10304,47 +10494,45 @@
                     case SendingServer::TYPE_SMSCOUNTRY:
 
                         $parameters = [
-                            'user'         => $sending_server->username,
-                            'passwd'       => $sending_server->password,
-                            'mobilenumber' => $phone,
-                            'sid'          => $data['sender_id'],
-                            'message'      => $message,
-                            'DR'           => 'N',
+                            "Text"     => "$message",
+                            "Number"   => "$phone",
+                            "SenderId" => "{$data['sender_id']}",
+                            "Tool"     => "API",
                         ];
-
-
-                        if ($sms_type == 'unicode') {
-                            $parameters['mtype'] = 'U';
-                        } else {
-                            $parameters['mtype'] = 'LNG';
-                        }
-
-                        $gateway_url = $gateway_url . '?' . http_build_query($parameters);
 
                         try {
                             $ch = curl_init();
 
                             curl_setopt($ch, CURLOPT_URL, $gateway_url);
-                            curl_setopt($ch, CURLOPT_HTTPGET, 1);
-                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                            curl_setopt($ch, CURLOPT_POST, 1);
                             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
                             curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-                            $get_sms_status = curl_exec($ch);
 
-                            if (curl_errno($ch)) {
-                                $get_sms_status  = curl_error($ch);
-                                $customer_status = 'Rejected';
-                            } else {
+                            $headers   = [];
+                            $headers[] = 'Authorization: Basic ' . base64_encode("$sending_server->auth_key:$sending_server->auth_token");
+                            $headers[] = 'Content-Type: application/json';
+                            $headers[] = 'Cache-Control: no-cache';
+                            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-                                $get_sms_status = trim(strtolower($get_sms_status));
+                            $result = curl_exec($ch);
 
-                                if (str_contains($get_sms_status, 'sent')) {
-                                    $get_sms_status = $customer_status = 'Delivered';
+                            curl_close($ch);
+
+                            $result = json_decode($result, true);
+
+                            if (is_array($result) && array_key_exists('Success', $result) && array_key_exists('Message', $result)) {
+                                if ($result['Success']) {
+                                    $get_sms_status = $customer_status = 'Delivered|' . $result['MessageUUID'];
                                 } else {
+                                    $get_sms_status  = $result['Message'];
                                     $customer_status = 'Rejected';
                                 }
+                            } else {
+                                $get_sms_status  = 'Invalid request';
+                                $customer_status = 'Rejected';
                             }
-                            curl_close($ch);
 
                         } catch (Exception $e) {
                             $get_sms_status  = $e->getMessage();
@@ -10821,8 +11009,1679 @@
                         }
                         break;
 
+                    case SendingServer::TYPE_NOBELSMS:
+
+                        $parameters = [
+                            'to'       => $phone,
+                            'from'     => $data['sender_id'],
+                            'message'  => $message,
+                            'username' => $sending_server->username,
+                            'password' => $sending_server->password,
+                        ];
+
+                        try {
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "POST");
+                            curl_setopt($ch, CURLOPT_POST, true);
+                            curl_setopt($ch, CURLOPT_POSTFIELDS, $parameters);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+
+                            $result = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_data = json_decode($result, true);
+
+                                if (isset($get_data) && is_array($get_data)) {
+                                    if (array_key_exists('error_message', $get_data)) {
+                                        $get_sms_status  = $get_data['error_message'];
+                                        $customer_status = 'Failed';
+                                    } else {
+                                        $get_sms_status = $customer_status = 'Delivered';
+                                    }
+                                } else {
+                                    $get_sms_status = $result;
+                                }
+                            }
+                            curl_close($ch);
+                        } catch (Exception $ex) {
+                            $get_sms_status = $ex->getMessage();
+                        }
+                        break;
+
+                    case SendingServer::TYPE_FORDEMO:
+                        $get_sms_status = $customer_status = 'Delivered';
+                        break;
+
+
+                    case SendingServer::TYPE_SKYELINE:
+
+
+                        $parameters = [
+                            'username'   => $sending_server->username,
+                            'password'   => $sending_server->password,
+                            'port'       => $sending_server->port,
+                            'recipients' => $phone,
+                            'sms'        => $message,
+                        ];
+
+
+                        try {
+
+                            $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                            $result = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_data = json_decode($result, true);
+
+                                if (isset($get_data) && is_array($get_data) && array_key_exists('code', $get_data) && array_key_exists('reason', $get_data)) {
+                                    if ($get_data['code'] == 0) {
+                                        $get_sms_status = $customer_status = 'Delivered';
+                                    } else {
+                                        $get_sms_status  = $get_data['reason'];
+                                        $customer_status = 'Failed';
+                                    }
+
+                                } else {
+                                    $get_sms_status  = $result;
+                                    $customer_status = 'Rejected';
+                                }
+                            }
+                            curl_close($ch);
+
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+                        break;
+
+                    case SendingServer::TYPE_OURSMS:
+                        $parameters = [
+                            'token' => $sending_server->api_token,
+                            'src'   => $data['sender_id'],
+                            'dests' => $phone,
+                            'body'  => $message,
+                        ];
+
+                        $response = Http::asForm()->post($gateway_url, $parameters);
+
+                        if ($response->successful()) {
+                            $get_sms_status = $customer_status = 'Delivered';
+                        } else {
+                            $get_sms_status  = $response->json()['message'];
+                            $customer_status = 'Failed';
+                        }
+                        break;
+
+
+                    case SendingServer::TYPE_BROADNET:
+
+                        $parameters = [
+                            'user' => $sending_server->username,
+                            'pass' => $sending_server->password,
+                            'sid'  => $data['sender_id'],
+                            'mno'  => $phone,
+                            'text' => $message,
+                        ];
+
+                        try {
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "POST");
+                            curl_setopt($ch, CURLOPT_POST, true);
+                            curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($parameters));
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+
+                            $result = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_data = json_decode($result, true);
+
+                                if (isset($get_data) && is_array($get_data) && array_key_exists('success', $get_data) && array_key_exists('message', $get_data)) {
+                                    if ($get_data['success'] == "true") {
+                                        $get_sms_status = $customer_status = 'Delivered';
+                                    } else {
+                                        $get_sms_status  = $get_data['message'];
+                                        $customer_status = 'Failed';
+                                    }
+                                } else {
+                                    $get_sms_status  = $result;
+                                    $customer_status = 'Rejected';
+                                }
+                            }
+                            curl_close($ch);
+                        } catch (Exception $ex) {
+                            $get_sms_status  = $ex->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+                        break;
+
+
+                    case SendingServer::TYPE_SEVENIO:
+
+                        $parameters = [
+                            'to'   => $phone,
+                            'text' => $message,
+                        ];
+
+                        if (isset($data['sender_id'])) {
+                            $parameters['from'] = $data['sender_id'];
+                        }
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                            'x-api-key: ' . $sending_server->api_key,
+                            'Content-Type: application/json',
+                            'Accept: application/json',
+                        ]);
+
+                        $response = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('success', $get_data) && $get_data['success'] == "100") {
+                                $get_sms_status = $customer_status = 'Delivered';
+                            } else {
+
+                                match (trim($response)) {
+                                    '100' => $get_sms_status = $customer_status = 'Delivered',
+                                    '101' => $get_sms_status = 'Sending to at least one recipient failed.',
+                                    '201' => $get_sms_status = 'Sender invalid. A maximum of 11 alphanumeric or 16 numeric characters are permitted.',
+                                    '202' => $get_sms_status = 'The recipient number is invalid.',
+                                    '401' => $get_sms_status = 'Parameter text is too long',
+                                    '402' => $get_sms_status = 'This SMS has already been sent within the last 180 seconds. You can deactivate this block in your account settings.',
+                                    '403' => $get_sms_status = 'Maximum limit per day reached for this recipient number.',
+                                    '500' => $get_sms_status = 'Account has too little credit to send this SMS.',
+                                    '600' => $get_sms_status = 'An error has occurred during sending.',
+                                    '900' => $get_sms_status = 'Authentication has failed.Invalid API key.',
+                                    '901' => $get_sms_status = 'Verification of the signing hash failed.',
+                                    '902' => $get_sms_status = 'The API key does not have access rights to this endpoint.',
+                                    '903' => $get_sms_status = 'The IP from which the request was executed is not included.',
+                                    default => $get_sms_status = $response
+                                };
+                            }
+
+                        }
+                        curl_close($ch);
+
+                        break;
+
+
+                    case SendingServer::TYPE_MNOTIFY:
+
+                        $gateway_url = $gateway_url . '?key=' . $sending_server->api_key;
+
+                        $parameters = [
+                            'recipient' => [$phone],
+                            'sender'    => $data['sender_id'],
+                            'message'   => $message,
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                        curl_setopt($ch, CURLOPT_ENCODING, '');
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                        curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                            'Content-Type: application/json',
+                        ]);
+
+                        $response = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data)) {
+                                if (array_key_exists('status', $get_data) && $get_data['status'] == 'success') {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else if (array_key_exists('error', $get_data)) {
+                                    $get_sms_status  = $get_data['error'];
+                                    $customer_status = 'Rejected';
+                                } else {
+                                    $get_sms_status  = $get_data['message'];
+                                    $customer_status = 'Rejected';
+                                }
+                            } else {
+                                $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+                    case SendingServer::TYPE_HUBTEL:
+
+
+                        $parameters = [
+                            "from"    => $data['sender_id'],
+                            "to"      => $phone,
+                            "content" => $message,
+
+                        ];
+
+                        $headers = [
+                            'Content-Type: application/json',
+                            'Authorization:Basic ' . base64_encode("$sending_server->username:$sending_server->password"),
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_POST, 1);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        $response = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('responseCode', $get_data) && array_key_exists('message', $get_data)) {
+                                if ($get_data['responseCode'] == 201) {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else {
+                                    $get_sms_status  = $get_data['message'];
+                                    $customer_status = 'Rejected';
+                                }
+                            } else {
+                                $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+
+                    case SendingServer::TYPE_BEENET:
+
+
+                        $parameters = [
+                            'username' => $sending_server->username,
+                            'password' => $sending_server->password,
+                            'sender'   => $data['sender_id'],
+                            'mobile'   => $phone,
+                            'message'  => $message,
+                        ];
+
+                        if ($sms_type == 'unicode') {
+                            $parameters['type'] = 'TEXT';
+                        } else {
+                            $parameters['type'] = 'UNICODE';
+                        }
+
+
+                        try {
+
+                            $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                            $get_sms_status = curl_exec($ch);
+
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+                                if (str_contains($get_sms_status, 'SUCCESS')) {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else {
+                                    $customer_status = 'Failed';
+                                }
+                            }
+                            curl_close($ch);
+
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+                        break;
+
+                    case SendingServer::TYPE_SMSWORLDPRO:
+
+
+                        $parameters = [
+                            'api_key'   => $sending_server->api_key,
+                            'api_token' => $sending_server->api_token,
+                            'api_id'    => $sending_server->c1,
+                            'sender_id' => $data['sender_id'],
+                            'number'    => $phone,
+                            'msj'       => $message,
+                        ];
+
+
+                        try {
+
+                            $gateway_url = $gateway_url . '?envioApi&' . http_build_query($parameters);
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                            $result = curl_exec($ch);
+
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_data = json_decode($result, true);
+
+                                if (isset($get_data) && is_array($get_data) && array_key_exists('ok', $get_data) && array_key_exists('msj', $get_data)) {
+                                    if ($get_data['ok'] == "true") {
+                                        $get_sms_status = $customer_status = 'Delivered';
+                                    } else {
+                                        $get_sms_status  = $get_data['msj'];
+                                        $customer_status = 'Failed';
+                                    }
+                                } else {
+                                    $get_sms_status  = $result;
+                                    $customer_status = 'Rejected';
+                                }
+                            }
+                            curl_close($ch);
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+                        break;
+
+                    case SendingServer::TYPE_UNITEL:
+
+
+                        $params = [
+                            'grant_type' => 'client_credentials',
+                        ];
+
+                        $curl = curl_init();
+
+                        curl_setopt_array($curl, [
+                            CURLOPT_URL            => $auth_url,
+                            CURLOPT_RETURNTRANSFER => true,
+                            CURLOPT_ENCODING       => "",
+                            CURLOPT_MAXREDIRS      => 10,
+                            CURLOPT_SSL_VERIFYHOST => 0,
+                            CURLOPT_SSL_VERIFYPEER => 0,
+                            CURLOPT_TIMEOUT        => 30,
+                            CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
+                            CURLOPT_CUSTOMREQUEST  => "POST",
+                            CURLOPT_POSTFIELDS     => http_build_query($params),
+                            CURLOPT_HTTPHEADER     => [
+                                'Authorization: Basic ' . base64_encode($sending_server->api_key . ':' . $sending_server->api_secret),
+                            ],
+                        ]);
+
+                        $response = curl_exec($curl);
+                        $err      = curl_error($curl);
+
+                        curl_close($curl);
+
+                        if ($err) {
+                            $get_sms_status  = $err;
+                            $customer_status = 'Rejected';
+                        } else {
+                            $response = json_decode($response, true);
+
+                            if (isset($response) && is_array($response) && array_key_exists('access_token', $response)) {
+                                $access_token = $response['access_token'];
+
+                                $parameters = [
+                                    'event-id'     => $sending_server->c1,
+                                    'event-key'    => $phone,
+                                    'event-params' => [
+                                        'GPSPONE' => $message,
+                                    ],
+                                ];
+
+
+                                $sendSMS = json_encode($parameters);
+                                $curl    = curl_init();
+
+                                curl_setopt_array($curl, [
+                                    CURLOPT_URL            => $gateway_url,
+                                    CURLOPT_RETURNTRANSFER => true,
+                                    CURLOPT_ENCODING       => '',
+                                    CURLOPT_MAXREDIRS      => 10,
+                                    CURLOPT_TIMEOUT        => 30,
+                                    CURLOPT_SSL_VERIFYHOST => 0,
+                                    CURLOPT_SSL_VERIFYPEER => 0,
+                                    CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
+                                    CURLOPT_CUSTOMREQUEST  => 'POST',
+                                    CURLOPT_POSTFIELDS     => $sendSMS,
+                                    CURLOPT_HTTPHEADER     => [
+                                        'Authorization: Bearer ' . $access_token,
+                                        'content-type: application/json',
+                                    ],
+                                ]);
+
+                                $response = curl_exec($curl);
+                                $err      = curl_error($curl);
+
+                                curl_close($curl);
+
+                                if ($err) {
+                                    $get_sms_status  = $err;
+                                    $customer_status = 'Rejected';
+                                } else {
+                                    $response = json_decode($response, true);
+
+                                    if (isset($response) && is_array($response)) {
+                                        if (array_key_exists('transaction-id', $response)) {
+                                            $get_sms_status = $customer_status = 'Delivered';
+                                        } else if (array_key_exists('description', $response)) {
+                                            $get_sms_status  = $response['description'];
+                                            $customer_status = 'Failed';
+                                        } else {
+                                            $get_sms_status  = 'Invalid Request';
+                                            $customer_status = 'Rejected';
+                                        }
+                                    } else {
+                                        $get_sms_status  = 'Invalid Request';
+                                        $customer_status = 'Rejected';
+                                    }
+                                }
+
+                            } else {
+                                $get_sms_status  = 'Access token not found';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        break;
+
+
+                    case SendingServer::TYPE_TURKEYSMS:
+
+
+                        $parameters = [
+                            'api_key'       => $sending_server->api_key,
+                            'title'         => $data['sender_id'],
+                            'mobile'        => $phone,
+                            'text'          => $message,
+                            'report'        => 1,
+                            'lang'          => 1,
+                            'content_type'  => 1,
+                            'response_type' => 'json',
+
+                        ];
+
+
+                        try {
+
+                            $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                            $response = curl_exec($ch);
+
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_data = json_decode($response, true);
+
+                                if (isset($get_data) && is_array($get_data) && array_key_exists('result', $get_data) && array_key_exists('result_message', $get_data)) {
+                                    if ($get_data['result']) {
+                                        $get_sms_status = $customer_status = 'Delivered';
+                                    } else {
+                                        $get_sms_status  = $get_data['result_message'];
+                                        $customer_status = 'Failed';
+                                    }
+
+                                } else {
+                                    $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                    $customer_status = 'Rejected';
+                                }
+                            }
+                            curl_close($ch);
+
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+                        break;
+
+
+                    case SendingServer::TYPE_ESENDEX:
+                        $parameters = [
+                            'username'  => $sending_server->username,
+                            'password'  => $sending_server->password,
+                            'account'   => $sending_server->account_sid,
+                            'recipient' => $phone,
+                            'body'      => $message,
+                            'plaintext' => 1,
+                        ];
+
+                        $sending_url = $gateway_url . '?' . http_build_query($parameters);
+
+                        try {
+
+                            $ch = curl_init();
+
+                            curl_setopt($ch, CURLOPT_URL, $sending_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                            $get_sms_status = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                if (substr_count($get_sms_status, 'OK') == 1) {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else {
+
+                                    $lines = explode("\n", $get_sms_status);
+
+// Initialize an empty array to store the key-value pairs
+                                    $output = [];
+
+// Loop through each line and split by '='
+                                    foreach ($lines as $line) {
+                                        $parts = explode('=', $line, 2);
+                                        if (count($parts) == 2) {
+                                            $output[$parts[0]] = $parts[1];
+                                        }
+                                    }
+
+// Access the 'Message' key and decode the value
+                                    $get_sms_status  = urldecode($output['Message']);
+                                    $customer_status = 'Failed';
+                                }
+                            }
+                            curl_close($ch);
+
+                        } catch (Exception $exception) {
+                            $get_sms_status  = $exception->getMessage();
+                            $customer_status = 'Failed';
+                        }
+                        break;
+
+                    case SendingServer::TYPE_RUBSMSRU:
+
+                        $login_data = [
+                            'username' => $sending_server->username,
+                            'password' => $sending_server->password,
+                        ];
+
+                        $ch = curl_init();
+
+                        curl_setopt_array($ch, [
+                            CURLOPT_URL            => $auth_url,
+                            CURLOPT_RETURNTRANSFER => true,
+                            CURLOPT_ENCODING       => '',
+                            CURLOPT_MAXREDIRS      => 10,
+                            CURLOPT_TIMEOUT        => 0,
+                            CURLOPT_FOLLOWLOCATION => true,
+                            CURLOPT_SSL_VERIFYHOST => false,
+                            CURLOPT_SSL_VERIFYPEER => false,
+                            CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
+                            CURLOPT_CUSTOMREQUEST  => 'POST',
+                            CURLOPT_POSTFIELDS     => json_encode($login_data),
+                            CURLOPT_HTTPHEADER     => [
+                                'Content-Type: application/json',
+                                'Accept: application/json',
+                            ],
+                        ]);
+
+                        $response = curl_exec($ch);
+                        $err      = curl_error($ch);
+
+                        curl_close($ch);
+
+                        if ($err) {
+                            $get_sms_status = $err;
+                        } else {
+                            $response = json_decode($response, true);
+
+                            if (isset($response) && is_array($response) && array_key_exists('access', $response)) {
+                                $access_token = $response['access'];
+
+                                $headers   = [];
+                                $headers[] = "Authorization: Bearer $access_token";
+                                $headers[] = 'Content-Type: application/json';
+                                $headers[] = 'Accept: application/json';
+
+                                $parameters = [
+                                    'company'           => $sending_server->c1,
+                                    'priority'          => 1,
+                                    'instantly_start'   => true,
+                                    'distribution_data' => [
+                                        [
+                                            'text'  => $message,
+                                            'phone' => $phone,
+                                        ],
+                                    ],
+                                ];
+
+                                $ch = curl_init();
+                                curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                                curl_setopt($ch, CURLOPT_POST, 1);
+                                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                                curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+                                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                                curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                                $result = curl_exec($ch);
+                                $err    = curl_error($ch);
+
+                                curl_close($ch);
+
+                                if ($err) {
+                                    $get_sms_status = $err;
+                                } else {
+
+                                    $get_data = json_decode($result, true);
+
+                                    if (isset($get_data) && is_array($get_data)) {
+                                        if (array_key_exists('status', $get_data) && $get_data['status'] == 'Success') {
+                                            $get_sms_status = $customer_status = 'Delivered';
+                                        } else if (array_key_exists('distribution_data', $get_data)) {
+                                            $get_sms_status  = $get_data['distribution_data'][0];
+                                            $customer_status = 'Failed';
+                                        } else if (array_key_exists('detail', $get_data)) {
+                                            $get_sms_status  = $get_data['detail'];
+                                            $customer_status = 'Failed';
+                                        } else {
+                                            $get_sms_status = $customer_status = 'Failed';
+                                        }
+                                    } else {
+                                        $get_sms_status = $customer_status = 'Failed';
+                                    }
+                                }
+                            } else {
+                                $get_sms_status = $response['detail'];
+                            }
+                        }
+                        break;
+
+                    case SendingServer::TYPE_SMSHUBAO:
+                        $parameters = [
+                            'auth_id'    => $sending_server->auth_id,
+                            'secret_key' => $sending_server->api_secret,
+                            'from'       => $data['sender_id'],
+                            'to'         => $phone,
+                            'message'    => $message,
+                        ];
+
+                        $sending_url = $gateway_url . '?' . http_build_query($parameters);
+
+                        try {
+
+                            $ch = curl_init();
+
+                            curl_setopt($ch, CURLOPT_URL, $sending_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                            $response = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_data = json_decode($response, true);
+
+                                if (isset($get_data) && is_array($get_data) && array_key_exists('status', $get_data) && array_key_exists('data', $get_data)) {
+                                    if ($get_data['status'] == '200') {
+                                        $get_sms_status = $customer_status = 'Delivered';
+                                    } else {
+                                        $get_sms_status  = $get_data['data'];
+                                        $customer_status = 'Rejected';
+                                    }
+                                } else {
+                                    $get_sms_status  = $response;
+                                    $customer_status = 'Rejected';
+                                }
+                            }
+                            curl_close($ch);
+
+                        } catch (Exception $exception) {
+                            $get_sms_status  = $exception->getMessage();
+                            $customer_status = 'Failed';
+                        }
+                        break;
+
+                    case SendingServer::TYPE_TEXTBACK:
+                        $parameters = [
+                            'messageType' => 'SMS',
+                            'to'          => $phone,
+                            'text'        => $message,
+                        ];
+
+                        $headers = [
+                            'token: ' . $sending_server->api_key,
+                            'secret: ' . $sending_server->api_key,
+                            'accept: application/json',
+                            'Content-Type: application/json',
+                        ];
+
+
+                        try {
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                            curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                            curl_setopt($ch, CURLOPT_ENCODING, '');
+                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                            curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+                            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+                            $response = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_response = json_decode($response, true);
+
+                                if (is_array($get_response)) {
+                                    if (array_key_exists('sent', $get_response) && array_key_exists('externalId', $get_response)) {
+                                        $get_sms_status  = 'Delivered|' . $get_response['externalId'];
+                                        $customer_status = 'Delivered';
+                                    } else if (array_key_exists('REASON', $get_response)) {
+                                        $get_sms_status  = $get_response['REASON'];
+                                        $customer_status = 'Failed';
+                                    } else {
+                                        $get_sms_status  = $response;
+                                        $customer_status = 'Failed';
+                                    }
+                                }
+
+                            }
+
+                            curl_close($ch);
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+                        break;
+
+
+                    case SendingServer::TYPE_OMBALA:
+
+
+                        $phoneUtil = PhoneNumberUtil::getInstance();
+
+                        try {
+                            $phoneNumberObject = $phoneUtil->parse('+' . $phone);
+
+                            if ($phoneNumberObject->isItalianLeadingZero()) {
+                                $nationalNumber = '0' . $phoneNumberObject->getNationalNumber();
+                            } else {
+                                $nationalNumber = $phoneNumberObject->getNationalNumber();
+                            }
+
+                            $parameters = [
+                                'to'      => $nationalNumber,
+                                'from'    => $data['sender_id'],
+                                'message' => $message,
+                            ];
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                            curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                                'Authorization: Token ' . $sending_server->api_token,
+                                'Content-Type: application/json',
+                                'Accept: application/json',
+                            ]);
+
+                            $response = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_response = json_decode($response, true);
+
+                                if (is_array($get_response)) {
+
+                                    if (array_key_exists('id', $get_response)) {
+                                        $get_sms_status = $customer_status = 'Delivered';
+                                    } else if (array_key_exists('errors', $get_response) && array_key_exists('message', $get_response['errors'])) {
+                                        $get_sms_status  = $get_response['errors']['message'];
+                                        $customer_status = 'Rejected';
+                                    } else {
+                                        $get_sms_status = $customer_status = 'Rejected';
+                                    }
+
+                                } else {
+                                    $get_sms_status  = $response;
+                                    $customer_status = 'Rejected';
+                                }
+                            }
+
+                            curl_close($ch);
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+                        break;
+
+                    case SendingServer::TYPE_TEXTHUB:
+
+                        $parameters = [
+                            'api_key' => $sending_server->api_key,
+                            'text'    => $message,
+                            'number'  => $phone,
+                        ];
+
+                        $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                        $result = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Failed';
+                        } else {
+                            $get_data = json_decode($result, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('response', $get_data)) {
+                                if (array_key_exists('id', $get_data)) {
+                                    $get_sms_status  = 'Delivered|' . $get_data['id'];
+                                    $customer_status = 'Delivered';
+                                } else {
+                                    $get_sms_status  = $get_data['response'];
+                                    $customer_status = 'Failed';
+                                }
+                            } else {
+                                $get_sms_status  = $result;
+                                $customer_status = 'Failed';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+
+                    case SendingServer::TYPE_FASTSMS101:
+
+                        $parameters = [
+                            'User'    => $sending_server->username,
+                            'Pass'    => $sending_server->password,
+                            'Numbers' => [$phone],
+                            'Message' => $message,
+                        ];
+
+
+                        if (isset($data['sender_id'])) {
+                            $parameters['From'] = $data['sender_id'];
+                        }
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                        curl_setopt($ch, CURLOPT_ENCODING, '');
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                        curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                            'Content-Type: application/json',
+                        ]);
+
+                        $response = curl_exec($ch);
+
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('Status', $get_data)) {
+                                if ($get_data['Status'] == 'OK') {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else {
+                                    $get_sms_status  = $get_data['Status'];
+                                    $customer_status = 'Rejected';
+                                }
+                            } else {
+                                $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+
+                    case SendingServer::TYPE_MOZESMS:
+
+                        $parameters = [
+                            'to'      => $phone,
+                            'from'    => $data['sender_id'],
+                            'message' => $message,
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, $parameters);
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                            'Authorization: Bearer ' . $sending_server->api_token,
+                        ]);
+
+                        $response = curl_exec($ch);
+
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $jsonStrings  = preg_split('/}\s*{/', trim($response), -1, PREG_SPLIT_NO_EMPTY);
+                            $jsonStrings  = array_map(fn($j, $i) => ($i == 0 ? $j . '}' : '{' . $j), $jsonStrings, array_keys($jsonStrings));
+                            $get_response = json_decode($jsonStrings[0], true);
+
+
+                            if ($get_response == null) {
+                                $get_response = json_decode($response, true);
+                            }
+
+                            if (is_array($get_response)) {
+
+                                if (array_key_exists('success', $get_response) && $get_response['success']) {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else if (array_key_exists('status', $get_response) && $get_response['status'] == 'ERROR') {
+                                    $get_sms_status  = $get_response['description'];
+                                    $customer_status = 'Rejected';
+                                } else {
+                                    $get_sms_status = $customer_status = 'Rejected';
+                                }
+
+                            } else {
+                                $get_sms_status  = $response;
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+
+                    case SendingServer::TYPE_MESSAGECENTRAL:
+
+                        $phoneUtil = PhoneNumberUtil::getInstance();
+                        try {
+                            $phoneNumberObject = $phoneUtil->parse('+' . $phone);
+                            $countryCode       = $phoneNumberObject->getCountryCode();
+
+                            if ($phoneNumberObject->isItalianLeadingZero()) {
+                                $nationalNumber = '0' . $phoneNumberObject->getNationalNumber();
+                            } else {
+                                $nationalNumber = $phoneNumberObject->getNationalNumber();
+                            }
+
+
+                            $params = [
+                                'customerId' => $sending_server->c1,
+                                'key'        => base64_encode($sending_server->password),
+                                'scope'      => 'NEW',
+                                'country'    => $countryCode,
+                                'email'      => $sending_server->c2,
+                            ];
+
+                            $token_url = $sending_server->auth_link . '?' . http_build_query($params);
+// Initialize cURL session
+                            $ch = curl_init();
+
+// Set cURL options
+                            curl_setopt($ch, CURLOPT_URL, $token_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                                'accept: */*',
+                            ]);
+
+// Execute request and capture response
+                            $response = curl_exec($ch);
+// Check for errors
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $auth_response = json_decode($response, true);
+
+                                if (is_array($auth_response) && array_key_exists('token', $auth_response)) {
+
+                                    $parameters = [
+                                        'countryCode'  => $countryCode,
+                                        'customerId'   => $sending_server->c1,
+                                        'senderId'     => $data['sender_id'],
+                                        'type'         => 'SMS',
+                                        'flowType'     => 'SMS',
+                                        'mobileNumber' => $nationalNumber,
+                                        'message'      => $message,
+                                    ];
+
+                                    $headers = [
+                                        'Content-Type:application/json',
+                                        'authToken: ' . $auth_response['token'],
+                                    ];
+
+                                    $sending_url = $gateway_url . '?' . http_build_query($parameters);
+
+                                    $ch = curl_init();
+                                    curl_setopt($ch, CURLOPT_URL, $sending_url);
+                                    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+                                    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+                                    curl_setopt($ch, CURLOPT_POST, 1);
+                                    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                                    $response = curl_exec($ch);
+                                    curl_close($ch);
+
+                                    $get_response = json_decode($response, true);
+
+                                    if (is_array($get_response) && array_key_exists('responseCode', $get_response)) {
+                                        $get_sms_status = match ((string) $get_response['responseCode']) {
+                                            '200' => 'Delivered',
+                                            '400' => 'Bad Request',
+                                            '409' => 'Duplicate Resource',
+                                            '500' => 'Internal Server Error',
+                                            '501' => 'Invalid Customer ID',
+                                            '503' => 'Service Unavailable',
+                                            '504' => 'Gateway Timeout',
+                                            '505' => 'Invalid Verification ID',
+                                            '506' => 'Request already exists',
+                                            '511' => 'Invalid country code',
+                                            '700' => 'Verification failed',
+                                            '702' => 'Wrong OTP Provided',
+                                            '703' => 'Already verified',
+                                            '705' => 'Verification expired',
+                                            '800' => 'Maximum limit exceeded',
+                                            '429' => 'Too Many Requests',
+                                            default => 'Invalid request',
+                                        };
+                                    } else {
+                                        $get_sms_status = implode(' ', $get_response);
+                                    }
+                                }
+                            }
+// Close cURL session
+                            curl_close($ch);
+
+                        } catch (NumberParseException $e) {
+                            $get_sms_status = $e->getMessage();
+                        }
+                        break;
+
+
+                    case SendingServer::TYPE_PHDSMS:
+
+                        $parameters = [
+                            'sp_id'    => $sending_server->c1,
+                            'password' => $sending_server->password,
+                            'mobile'   => $phone,
+                            'ext'      => $data['sender_id'],
+                            'content'  => $message,
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, $parameters);
+
+                        $response = curl_exec($ch);
+
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_response = json_decode($response, true);
+
+                            if (is_array($get_response) && array_key_exists('code', $get_response) && array_key_exists('msg', $get_response)) {
+                                if ($get_response['code'] == '0') {
+                                    $get_sms_status  = 'Delivered|' . $get_response['msg_id'];
+                                    $customer_status = 'Delivered';
+                                } else {
+                                    $get_sms_status  = $get_response['msg'];
+                                    $customer_status = 'Failed';
+                                }
+                            } else {
+                                $get_sms_status  = $response;
+                                $customer_status = 'Failed';
+                            }
+
+                        }
+
+                        curl_close($ch);
+
+                        break;
+
+
+                    case SendingServer::TYPE_MDSMS:
+
+                        $parameters = [
+                            'username'           => $sending_server->username,
+                            'password'           => $sending_server->password,
+                            'originatingAddress' => $data['sender_id'],
+                            'destinatingAddress' => $phone,
+                            'sms'                => $message,
+                            'returnMode'         => 1,
+                            'type'               => 1,
+                        ];
+
+                        $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                        $get_sms_status = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Failed';
+                        } else {
+
+                            if ($get_sms_status > 0) {
+                                $get_sms_status = $customer_status = 'Delivered';
+                            } else {
+
+                                $get_sms_status = match ($get_sms_status) {
+                                    '-1' => 'Wrong Destination Address',
+                                    '-2' => 'Account Information/username/IP/password incorrect.',
+                                    '-3' => 'Content ID incorrect',
+                                    '-4' => 'Destination Number not all correct',
+                                    '-7' => 'Destination Number Block by OFTA',
+                                    '-8' => 'Wrong Origination Address',
+                                    '-100' => 'Internal Error, please contact support.',
+                                    default => 'Unknown error code',
+                                };
+
+                                $customer_status = 'Failed';
+                            }
+
+                        }
+                        curl_close($ch);
+                        break;
+
+
+                    case SendingServer::TYPE_DECISIONTELECOM:
+
+                        $parameters = [
+                            'phone'           => $phone,
+                            'text'            => $message,
+                            'sender'          => $data['sender_id'],
+                            'validity_period' => 120,
+                        ];
+
+                        $headers = [
+                            'Content-Type:application/json',
+                            'Authorization:Basic ' . $sending_server->api_key,
+                        ];
+
+                        try {
+                            $ch = curl_init();
+
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                            curl_setopt($ch, CURLOPT_POST, 1);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+                            $result = curl_exec($ch);
+                            curl_close($ch);
+
+                            $result = json_decode($result, true);
+
+                            if (is_array($result) && array_key_exists('message_data', $result)) {
+                                $get_sms_status  = 'Delivered|' . $result['message_data']['0']['message_id'];
+                                $customer_status = 'Delivered';
+                            } else {
+                                $get_sms_status = $customer_status = 'Failed';
+                            }
+
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Failed';
+                        }
+                        break;
+
+
+                    case SendingServer::TYPE_MESSAGINGSERVICECOTZ:
+
+
+                        $parameters = [
+                            "from"      => $data['sender_id'],
+                            "to"        => $phone,
+                            "text"      => $message,
+                            'reference' => uniqid(),
+                        ];
+
+                        $headers = [
+                            'Content-Type: application/json',
+                            'Accept: application/json',
+                            'Authorization:Basic ' . base64_encode("$sending_server->username:$sending_server->password"),
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_POST, 1);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        $response = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data)) {
+                                if (array_key_exists('success', $get_data) && array_key_exists('message', $get_data) && ! $get_data['success']) {
+                                    $get_sms_status  = $get_data['message'];
+                                    $customer_status = 'Rejected';
+                                } else {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                }
+                            } else {
+                                $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+                    case SendingServer::TYPE_CLOSUM:
+
+
+                        $parameters = [
+                            "sender"    => $data['sender_id'],
+                            "recipient" => $phone,
+                            "message"   => $message,
+                        ];
+
+                        $headers = [
+                            'Content-Type: application/json',
+                            'Accept: application/json',
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url . '?api-key=' . $sending_server->api_key);
+                        curl_setopt($ch, CURLOPT_POST, 1);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        $response = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('status', $get_data)) {
+                                if ($get_data['status'] && array_key_exists('message', $get_data)) {
+                                    $get_sms_status  = 'Delivered|' . $get_data['message']['msgid'];
+                                    $customer_status = "Delivered";
+                                } else if (array_key_exists('message', $get_data)) {
+                                    $get_sms_status  = $get_data['message']['0'];
+                                    $customer_status = "Failed";
+                                } else {
+                                    $get_sms_status  = $get_data['errors'][0];
+                                    $customer_status = 'Failed';
+                                }
+                            } else {
+                                $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+
+                    case SendingServer::TYPE_EGOSMS:
+
+                        $parameters =
+                            [
+                                'method'   => 'SendSms',
+                                'userdata' => [
+                                    'username' => $sending_server->username, // Egosms Username
+                                    'password' => $sending_server->password, // Egosms Password
+                                ],
+                                'msgdata'  => [
+                                    [
+                                        'number'   => $phone,
+                                        'message'  => $message,
+                                        'senderid' => $data['sender_id'],
+                                    ],
+                                ],
+                            ];
+
+
+                        $headers = [
+                            'Content-Type: application/json',
+                            'Accept: application/json',
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_POST, 1);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        $response = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('Status', $get_data)) {
+                                if ($get_data['Status'] == 'OK') {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else if (array_key_exists('Message', $get_data)) {
+                                    $get_sms_status  = $get_data['Message'];
+                                    $customer_status = "Failed";
+                                } else {
+                                    $get_sms_status = $customer_status = 'Failed';
+                                }
+                            } else {
+                                $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+
+                        curl_close($ch);
+                        break;
+
+                    case SendingServer::TYPE_ANKAREXIO:
+                        $parameters = [
+                            'token'           => $sending_server->api_token,
+                            "send"            => "bulk",
+                            'to'              => $phone,
+                            'message_content' => $message,
+                            'sender_id'       => $data['sender_id'],
+                        ];
+
+
+                        if ($sms_type == 'unicode') {
+                            $parameters['unicode'] = true;
+                        } else {
+                            $parameters['unicode'] = false;
+                        }
+
+
+                        $headers = [
+                            'accept: application/json',
+                            'Content-Type: application/json',
+                            'User-Agent: Ankarex-Rest-0.22',
+                        ];
+
+
+                        try {
+
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                            curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                            curl_setopt($ch, CURLOPT_ENCODING, '');
+                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                            curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+                            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+                            $response = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status  = curl_error($ch);
+                                $customer_status = 'Rejected';
+                            } else {
+
+                                $get_response = json_decode($response, true);
+
+                                if (is_array($get_response)) {
+                                    if (array_key_exists('campaign_id', $get_response)) {
+                                        $get_sms_status  = 'Delivered|' . $get_response['campaign_id'];
+                                        $customer_status = 'Delivered';
+                                    } else if (array_key_exists('info', $get_response)) {
+                                        $get_sms_status  = $get_response['info'];
+                                        $customer_status = 'Failed';
+                                    } else {
+                                        $get_sms_status  = $response;
+                                        $customer_status = 'Failed';
+                                    }
+                                }
+
+                            }
+
+                            curl_close($ch);
+                        } catch (Exception $e) {
+                            $get_sms_status  = $e->getMessage();
+                            $customer_status = 'Rejected';
+                        }
+
+                        break;
+
+
+                    case SendingServer::TYPE_FORTYTWO:
+
+                        $sms_counter  = new SMSCounter();
+                        $message_data = $sms_counter->count($message);
+
+                        $parameters = [
+                            "destinations" => [
+                                [
+                                    "number" => $phone,
+                                ],
+                            ],
+                            "sms_content"  => [
+                                "message" => $message,
+                            ],
+                            'callback_url' => route('dlr.fortytwo'),
+                        ];
+
+                        // Add sender ID if provided
+                        if ($data['sender_id']) {
+                            $data["sms_content"]["sender_id"] = $data['sender_id'];
+                        }
+
+                        if ($message_data->encoding == 'UTF16') {
+                            $parameters['sms_content']['encoding'] = 'UCS2';
+                        }
+
+                        $headers = [
+                            "Authorization: Token " . $sending_server->api_key,
+                            "Content-Type: application/json; charset=utf-8",
+                        ];
+
+                        try {
+                            $ch = curl_init();
+                            curl_setopt_array($ch, [
+                                CURLOPT_URL            => $gateway_url,
+                                CURLOPT_RETURNTRANSFER => true,
+                                CURLOPT_ENCODING       => "",
+                                CURLOPT_MAXREDIRS      => 10,
+                                CURLOPT_TIMEOUT        => 30,
+                                CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
+                                CURLOPT_CUSTOMREQUEST  => "POST",
+                                CURLOPT_POSTFIELDS     => json_encode($parameters),
+                                CURLOPT_HTTPHEADER     => $headers,
+                            ]);
+
+                            // Execute the request
+                            $response = curl_exec($ch);
+
+                            if (curl_errno($ch)) {
+                                $get_sms_status = curl_error($ch);
+                            } else {
+                                $get_response = json_decode($response, true);
+
+                                if (isset($get_response) && is_array($get_response)) {
+                                    if (array_key_exists('result_info', $get_response) && $get_response['result_info']['status_code'] == 200) {
+                                        $message_id      = $get_response['api_job_id'];
+                                        $get_sms_status  = 'Delivered|' . $message_id;
+                                        $customer_status = 'Delivered';
+                                    } else if (array_key_exists('error', $get_response) && $get_response['error'] == 1) {
+                                        $get_sms_status  = $get_response['message'];
+                                        $customer_status = 'Failed';
+                                    } else {
+                                        $get_sms_status  = $get_response['message'];
+                                        $customer_status = 'Failed';
+                                    }
+                                }
+                            }
+                            curl_close($ch);
+                        } catch (Exception $exception) {
+                            $get_sms_status  = $exception->getMessage();
+                            $customer_status = 'Failed';
+                        }
+                        break;
+
+
+                    case SendingServer::TYPE_HOLLYRENEW:
+
+                        $parameters = [
+                            'token'    => $sending_server->api_token,
+                            'servicio' => $data['sender_id'],
+                            'numero'   => $phone,
+                            'msj'      => $message,
+                        ];
+
+                        $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 1);
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/x-www-form-urlencoded']);
+
+                        $get_sms_status = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Failed';
+                        } else {
+                            if (str_contains($get_sms_status, 'Enviado')) {
+                                // action to perform if it is sent
+                                $get_sms_status = $customer_status = 'Delivered';
+                            } else {
+                                $customer_status = 'Failed';
+                            }
+                        }
+                        curl_close($ch);
+                        break;
+
+
                     default:
-                        $get_sms_status = __('locale.sending_servers.sending_server_not_found');
+                        $get_sms_status = $customer_status = __('locale.sending_servers.sending_server_not_found');
                         break;
                 }
             }
@@ -10861,10 +12720,10 @@
             }
 
             if (isset($data['api_key'])) {
-                $reportsData['api_key'] = $data['api_key'];
-                $reportsData['send_by'] = 'api';
+                $reportsData['api_key']   = $data['api_key'];
+                $reportsData['direction'] = Reports::DIRECTION_API;
             } else {
-                $reportsData['send_by'] = 'from';
+                $reportsData['direction'] = Reports::DIRECTION_OUTGOING;
             }
 
             $status = Reports::create($reportsData);
@@ -10880,7 +12739,8 @@
         /**
          * make normal message to unicode message
          */
-        private function sms_unicode($message): string
+        private
+        function sms_unicode($message): string
         {
             $hex1 = '';
             if (function_exists('iconv')) {
@@ -10912,7 +12772,8 @@
             }
         }
 
-        public function strlen_utf8($str): int
+        public
+        function strlen_utf8($str): int
         {
             $i     = 0;
             $count = 0;
@@ -10937,7 +12798,8 @@
             return $count;
         }
 
-        public function utf16urlencode($str): string
+        public
+        function utf16urlencode($str): string
         {
             $str = mb_convert_encoding($str, 'UTF-16', 'UTF-8');
             $out = '';
@@ -10956,7 +12818,8 @@
          *
          * @throws Exception
          */
-        public function sendVoiceSMS($data)
+        public
+        function sendVoiceSMS($data)
         {
             $phone          = $data['phone'];
             $sending_server = $data['sending_server'];
@@ -11143,6 +13006,66 @@
                             $customer_status = 'Delivered';
                         } else if (is_array($response) && array_key_exists('errors', $response)) {
                             $get_sms_status  = $response['errors'][0]['message'];
+                            $customer_status = 'Undelivered';
+                        } else {
+                            $get_sms_status  = 'Unknown Error';
+                            $customer_status = 'Failed';
+                        }
+                    }
+                    curl_close($ch);
+
+                    break;
+
+                case SendingServer::TYPE_BIRD:
+
+                    $sender_id = str_replace(['(', ')', '+', '-', ' '], '', $data['sender_id']);
+                    $phone     = '+' . str_replace(['(', ')', '+', '-', ' '], '', $phone);
+
+                    if (is_numeric($sender_id)) {
+                        $sender_id = '+' . $sender_id;
+                    } else {
+                        $sender_id = $data['sender_id'];
+                    }
+
+                    $parameters = [
+                        'to'       => $phone,
+                        'from'     => $sender_id,
+                        "callFlow" => [
+                            [
+                                "options" => [
+                                    "text"   => $message,
+                                    "locale" => $data['language'],
+                                    "voice"  => $data['gender'],
+                                ],
+                                "command" => "say",
+                            ],
+                        ],
+                    ];
+
+                    $ch = curl_init();
+
+                    curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                    curl_setopt($ch, CURLOPT_POST, 1);
+
+                    $headers   = [];
+                    $headers[] = "Authorization: Bearer $sending_server->access_key";
+                    $headers[] = 'Content-Type: application/json';
+                    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+                    $result = curl_exec($ch);
+                    if (curl_errno($ch)) {
+                        $get_sms_status = curl_error($ch);
+                    } else {
+
+                        $response = json_decode($result, true);
+
+                        if (is_array($response) && array_key_exists('id', $response)) {
+                            $get_sms_status  = 'Delivered|' . $response['id'];
+                            $customer_status = 'Delivered';
+                        } else if (is_array($response) && array_key_exists('message', $response)) {
+                            $get_sms_status  = $response['message'];
                             $customer_status = 'Undelivered';
                         } else {
                             $get_sms_status  = 'Unknown Error';
@@ -11524,6 +13447,9 @@
                     curl_close($ch);
                     break;
 
+                case SendingServer::TYPE_FORDEMO:
+                    $get_sms_status = $customer_status = 'Delivered';
+                    break;
 
                 default:
                     $get_sms_status  = __('locale.sending_servers.sending_server_not_found');
@@ -11558,10 +13484,10 @@
             }
 
             if (isset($data['api_key'])) {
-                $reportsData['api_key'] = $data['api_key'];
-                $reportsData['send_by'] = 'api';
+                $reportsData['api_key']   = $data['api_key'];
+                $reportsData['direction'] = Reports::DIRECTION_API;
             } else {
-                $reportsData['send_by'] = 'from';
+                $reportsData['direction'] = Reports::DIRECTION_OUTGOING;
             }
 
             $status = Reports::create($reportsData);
@@ -11580,7 +13506,8 @@
          *
          * @return array|Application|Translator|string|null
          */
-        public function sendMMS($data)
+        public
+        function sendMMS($data)
         {
             $phone          = str_replace(['+', '(', ')', '-', ' '], '', $data['phone']);
             $sending_server = $data['sending_server'];
@@ -12253,7 +14180,8 @@
                     $response = curl_exec($ch);
 
                     if (curl_errno($ch)) {
-                        $get_sms_status = curl_error($ch);
+                        $get_sms_status  = curl_error($ch);
+                        $customer_status = 'Failed';
                     } else {
 
                         $get_response = json_decode($response, true);
@@ -12380,7 +14308,8 @@
                         $result = curl_exec($ch);
 
                         if (curl_errno($ch)) {
-                            $get_sms_status = curl_error($ch);
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Failed';
                         } else {
                             $get_data = json_decode($result, true);
                             if (isset($get_data) && is_array($get_data)) {
@@ -12509,13 +14438,23 @@
 
                 case SendingServer::TYPE_CLICKSEND:
 
+                    $sender_id = str_replace(['(', ')', '+', '-', ' '], '', $data['sender_id']);
+                    $phone     = '+' . str_replace(['(', ')', '+', '-', ' '], '', $phone);
+
+                    if (is_numeric($sender_id)) {
+                        $sender_id = '+' . $sender_id;
+                    } else {
+                        $sender_id = $data['sender_id'];
+                    }
+
                     $config = Configuration::getDefaultConfiguration()
                         ->setUsername($sending_server->username)
                         ->setPassword($sending_server->api_key);
 
                     $apiInstance = new MMSApi(new \GuzzleHttp\Client(), $config);
                     $msg         = new MmsMessage();
-                    $msg->setSource($data['sender_id']);
+                    $msg->setSource($sender_id);
+                    $msg->setFrom($sender_id);
                     $msg->setBody($message);
                     $msg->setSubject(basename($media_url));
                     $msg->setTo($phone);
@@ -12620,6 +14559,62 @@
                     }
                     break;
 
+                case SendingServer::TYPE_EASYSMSXYZ:
+
+                    $parameters = [
+                        'number'      => $phone,
+                        'message'     => $message,
+                        'schedule'    => null,
+                        'key'         => $sending_server->api_key,
+                        'devices'     => $sending_server->device_id,
+                        'type'        => 'mms',
+                        'attachments' => $media_url,
+                    ];
+
+                    $ch = curl_init();
+                    curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                    curl_setopt($ch, CURLOPT_POST, true);
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                    curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36');
+                    curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($parameters));
+                    $response = curl_exec($ch);
+                    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    if (curl_errno($ch)) {
+                        $get_sms_status  = curl_error($ch);
+                        $customer_status = 'Failed';
+                    } else {
+                        if ($httpCode == 200) {
+                            $json = json_decode($response, true);
+
+                            if ( ! $json) {
+                                if (empty($response)) {
+                                    $get_sms_status = 'Missing data in request. Please provide all the required information to send messages.';
+                                } else {
+                                    $get_sms_status = $response;
+                                }
+                                $customer_status = 'Failed';
+                            } else {
+                                if ($json['success']) {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else {
+                                    $get_sms_status  = $json['error']['message'];
+                                    $customer_status = 'Failed';
+                                }
+                            }
+                        } else {
+                            $get_sms_status  = 'Error Code: ' . $httpCode;
+                            $customer_status = 'Failed';
+                        }
+                    }
+                    curl_close($ch);
+                    break;
+
+
+                case SendingServer::TYPE_FORDEMO:
+                    $get_sms_status = $customer_status = "Delivered";
+                    break;
 
                 default:
                     $get_sms_status  = __('locale.sending_servers.sending_server_not_found');
@@ -12655,10 +14650,10 @@
             }
 
             if (isset($data['api_key'])) {
-                $reportsData['api_key'] = $data['api_key'];
-                $reportsData['send_by'] = 'api';
+                $reportsData['api_key']   = $data['api_key'];
+                $reportsData['direction'] = Reports::DIRECTION_API;
             } else {
-                $reportsData['send_by'] = 'from';
+                $reportsData['direction'] = Reports::DIRECTION_OUTGOING;
             }
 
             $status = Reports::create($reportsData);
@@ -12677,7 +14672,8 @@
          *
          * @return array|Application|Translator|string|null
          */
-        public function sendWhatsApp($data)
+        public
+        function sendWhatsApp($data)
         {
             $phone          = $data['phone'];
             $sending_server = $data['sending_server'];
@@ -13419,6 +15415,9 @@
                     break;
 
                 case SendingServer::TYPE_WHATSAPPBYTEMPLATE:
+
+                    $language = ! isset($data['language']) ? 'en_US' : $data['language'];
+
                     $parameters = [
                         'messaging_product' => 'whatsapp',
                         'type'              => 'template',
@@ -13426,7 +15425,7 @@
                         'template'          => [
                             'name'     => $message,
                             'language' => [
-                                'code' => $data['language'],
+                                'code' => $language,
                             ],
                         ],
                     ];
@@ -13617,6 +15616,8 @@
 
                 case SendingServer::TYPE_INTERAKT:
 
+                    $language = ! isset($data['language']) ? 'en' : $data['language'];
+
                     $phoneUtil = PhoneNumberUtil::getInstance();
                     try {
                         $phoneNumberObject = $phoneUtil->parse('+' . $phone);
@@ -13634,7 +15635,7 @@
                             'type'        => 'Template',
                             'template'    => [
                                 'name'         => $message,
-                                'languageCode' => $data['language'],
+                                'languageCode' => $language,
                             ],
                         ];
 
@@ -13887,19 +15888,121 @@
                     }
                     break;
 
+                case SendingServer::TYPE_WHATAPICLOUD:
+                    $parameters = [
+                        'typing_time' => 0,
+                        'to'          => $phone,
+                        'body'        => $message,
+                    ];
+
+                    if ($media_url != null) {
+                        $parameters['media'] = $media_url;
+                    }
+
+                    try {
+
+                        $ch = curl_init();
+
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        curl_setopt($ch, CURLOPT_POST, 1);
+
+                        $headers   = [];
+                        $headers[] = 'Accept: application/json';
+                        $headers[] = 'Content-Type: application/json';
+                        $headers[] = 'Authorization: Bearer ' . $sending_server->api_token;
+
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+                        $result = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status = curl_error($ch);
+                        } else {
+                            $response = json_decode($result, true);
+
+                            if (is_array($response)) {
+                                if (array_key_exists('error', $response)) {
+                                    $get_sms_status = $response['error']['message'];
+                                } else if (array_key_exists('sent', $response) && ($response['sent'] == 'true')) {
+                                    $get_sms_status = 'Delivered';
+                                } else {
+                                    $get_sms_status = 'Failed';
+                                }
+
+                            } else {
+                                $get_sms_status = 'Invalid request';
+                            }
+                        }
+                        curl_close($ch);
+
+                    } catch (Exception $e) {
+                        $get_sms_status = $e->getMessage();
+                    }
+                    break;
+
+                case SendingServer::TYPE_EBULKSMS:
+
+                    $parameters = [
+                        'WA' => [
+                            'auth'       => [
+                                'username' => $sending_server->username,
+                                'apikey'   => $sending_server->api_key,
+                            ],
+                            'message'    => [
+                                'subject'     => $data['sender_id'],
+                                'messagetext' => $message,
+                            ],
+                            'recipients' => [
+                                $phone,
+                            ],
+                        ],
+                    ];
+
+                    try {
+                        $curl = curl_init();
+                        curl_setopt($curl, CURLOPT_URL, $gateway_url);
+                        curl_setopt($curl, CURLOPT_CUSTOMREQUEST, 'POST');
+                        curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        curl_setopt($curl, CURLOPT_SSL_VERIFYHOST, 0);
+                        curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
+
+                        $headers   = [];
+                        $headers[] = 'Content-Type: application/json';
+                        curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
+
+                        $result = curl_exec($curl);
+                        curl_close($curl);
+
+                        $response = json_decode($result, true);
+
+                        if ($response && is_array($response) && array_key_exists('response', $response) && array_key_exists('status', $response['response'])) {
+                            if ($response['response']['status'] == 'STATUS_STRING' || $response['response']['status'] == 'SUCCESS') {
+                                $get_sms_status = 'Delivered';
+                            } else {
+                                $get_sms_status = $response['response']['status'];
+                            }
+                        } else {
+                            $get_sms_status = $result;
+                        }
+                    } catch (Exception $e) {
+                        $get_sms_status = $e->getMessage();
+                    }
+                    break;
+
+                case SendingServer::TYPE_FORDEMO:
+                    $get_sms_status = "Delivered";
+                    break;
 
                 default:
                     $get_sms_status = __('locale.sending_servers.sending_server_not_found');
                     break;
             }
 
-            $cost = substr_count($get_sms_status, 'Delivered') == 1 ? $data['cost'] : '0';
-
-            if ( ! isset($customer_status)) {
-                $customer_status = $get_sms_status;
-            }
-
-            $customer_status = substr_count($customer_status, 'Delivered') == 1 ? 'Delivered' : 'Failed';
+            $cost            = substr_count($get_sms_status, 'Delivered') == 1 ? $data['cost'] : '0';
+            $customer_status = substr_count($get_sms_status, 'Delivered') == 1 ? 'Delivered' : 'Failed';
 
             $reportsData = [
                 'user_id'           => $data['user_id'],
@@ -13927,10 +16030,10 @@
             }
 
             if (isset($data['api_key'])) {
-                $reportsData['api_key'] = $data['api_key'];
-                $reportsData['send_by'] = 'api';
+                $reportsData['api_key']   = $data['api_key'];
+                $reportsData['direction'] = Reports::DIRECTION_API;
             } else {
-                $reportsData['send_by'] = 'from';
+                $reportsData['direction'] = Reports::DIRECTION_OUTGOING;
             }
 
             $status = Reports::create($reportsData);
@@ -13949,7 +16052,8 @@
          *
          * @return array|Application|Translator|string|null
          */
-        public function sendViber($data)
+        public
+        function sendViber($data)
         {
             $phone          = $data['phone'];
             $sending_server = $data['sending_server'];
@@ -14040,8 +16144,90 @@
                     }
                     break;
 
+                case SendingServer::TYPE_FORTYTWO:
+                    $parameters = [
+                        "destinations" => [
+                            [
+                                "number" => $phone,
+                            ],
+                        ],
+                        "im_content"   => [
+                            [
+                                "channel" => "VIBER",
+                                "content" => $message,
+                            ],
+                        ],
+
+                    ];
+
+                    if (isset($data['btn_text']) && isset($data['btn_url'])) {
+                        $parameters["im_content"][0]["actions"] = [
+                            [
+                                "title"        => $data['btn_text'],
+                                "target_url"   => $data['btn_url'],
+                                "track_clicks" => true,
+                            ],
+                        ];
+                    }
+
+                    // Add sender ID if provided
+                    if ($data['sender_id']) {
+                        $parameters["im_content"][0]["sender_id"] = $data['sender_id'];
+                    }
+
+                    // Add image if provided
+                    if ($media_url) {
+                        $parameters["im_content"][0]["images"] = [
+                            [
+                                "url" => $media_url,
+                            ],
+                        ];
+                    }
+                    try {
+                        $headers = [
+                            "Content-Type: application/json; charset=utf-8",
+                            "Authorization: Token " . $sending_server->api_key,
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+                        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+                        curl_setopt($ch, CURLOPT_POST, 1);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($parameters));
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        $response = curl_exec($ch);
+                        curl_close($ch);
+
+                        $get_response = json_decode($response, true);
+
+                        if (isset($get_response) && is_array($get_response)) {
+                            if (array_key_exists('result_info', $get_response) && $get_response['result_info']['status_code'] == 200) {
+                                $get_sms_status = $customer_status = 'Delivered';
+                            } else if (array_key_exists('error', $get_response) && $get_response['error'] == 1) {
+                                $get_sms_status  = $get_response['message'];
+                                $customer_status = 'Undelivered';
+                            } else {
+                                $customer_status = 'failed';
+                                $get_sms_status  = $get_response['message'];
+                            }
+                        } else {
+                            $get_sms_status  = 'Unknown error';
+                            $customer_status = 'Failed';
+                        }
+
+                    } catch (Exception $e) {
+                        $get_sms_status  = $e->getMessage();
+                        $customer_status = 'Failed';
+                    }
+                    break;
+
+                case SendingServer::TYPE_FORDEMO:
+                    $get_sms_status = $customer_status = "Delivered";
+                    break;
+
                 default:
-                    $get_sms_status = __('locale.sending_servers.sending_server_not_found');
+                    $get_sms_status = $customer_status = __('locale.sending_servers.sending_server_not_found');
                     break;
             }
 
@@ -14073,10 +16259,10 @@
             }
 
             if (isset($data['api_key'])) {
-                $reportsData['api_key'] = $data['api_key'];
-                $reportsData['send_by'] = 'api';
+                $reportsData['api_key']   = $data['api_key'];
+                $reportsData['direction'] = Reports::DIRECTION_API;
             } else {
-                $reportsData['send_by'] = 'from';
+                $reportsData['direction'] = Reports::DIRECTION_OUTGOING;
             }
 
             $status = Reports::create($reportsData);
@@ -14095,7 +16281,8 @@
          *
          * @return array|Application|Translator|string|null
          */
-        public function sendOTP($data)
+        public
+        function sendOTP($data)
         {
             $phone          = $data['phone'];
             $sending_server = $data['sending_server'];
@@ -14286,7 +16473,6 @@
                     curl_close($ch);
                     break;
 
-
                 case SendingServer::TYPE_SMSURWAY:
 
                     $authData = [
@@ -14317,9 +16503,9 @@
                             if (isset($get_data) && is_array($get_data) && array_key_exists('token', $get_data)) {
 
                                 $parameters = [
-                                    'sender_channel' => strtolower($data['sender_id']),
-                                    'to'             => $phone,
-                                    'msg'            => $message,
+                                    'from' => $data['sender_id'],
+                                    'to'   => $phone,
+                                    'msg'  => $message,
                                 ];
 
 
@@ -14368,6 +16554,196 @@
                     }
                     break;
 
+                case SendingServer::TYPE_TURKEYSMS:
+
+
+                    $parameters = [
+                        'api_key'       => $sending_server->api_key,
+                        'title'         => $data['sender_id'],
+                        'mobile'        => $phone,
+                        'digits'        => $message,
+                        'report'        => 1,
+                        'lang'          => 1,
+                        'content_type'  => 1,
+                        'response_type' => 'json',
+
+                    ];
+
+
+                    try {
+
+                        $gateway_url = $gateway_url . '?' . http_build_query($parameters);
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+                        curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+
+                        $response = curl_exec($ch);
+
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Rejected';
+                        } else {
+
+                            $get_data = json_decode($response, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('result', $get_data) && array_key_exists('result_message', $get_data)) {
+                                if ($get_data['result']) {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                } else {
+                                    $get_sms_status  = $get_data['result_message'];
+                                    $customer_status = 'Failed';
+                                }
+
+                            } else {
+                                $get_sms_status  = 'Provide empty response. Please contact with gateway provider.';
+                                $customer_status = 'Rejected';
+                            }
+                        }
+                        curl_close($ch);
+
+                    } catch (Exception $e) {
+                        $get_sms_status  = $e->getMessage();
+                        $customer_status = 'Rejected';
+                    }
+                    break;
+
+                case SendingServer::TYPE_DIAFAAN:
+
+                    $parameters = [
+                        'username'    => $sending_server->username,
+                        'password'    => $sending_server->password,
+                        'priority'    => $sending_server->c2,
+                        'to'          => $phone,
+                        'messagetype' => 'sms.automatic',
+                        'message'     => $message,
+                    ];
+
+                    if (isset($data['sender_id'])) {
+                        $parameters['from'] = $data['sender_id'];
+                    }
+
+                    $sending_url = $gateway_url . '/http/send-message?' . http_build_query($parameters);
+
+                    try {
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $sending_url);
+                        curl_setopt($ch, CURLOPT_HTTPGET, 1);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        $get_sms_status = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Failed';
+                        } else {
+                            if (str_contains($get_sms_status, 'OK')) {
+                                $get_sms_status = $customer_status = 'Delivered|' . trim(str_replace('OK: ', '', $get_sms_status));
+                            } else if (str_contains($get_sms_status, 'STATUS:100')) {
+                                $get_data = explode('|', $get_sms_status);
+                                if (is_array($get_data) && array_key_exists(1, $get_data)) {
+                                    $get_sms_status = $customer_status = 'Delivered|' . $get_data['1'];
+                                } else {
+                                    $get_sms_status = $customer_status = 'Delivered';
+                                }
+                            }
+                        }
+                        curl_close($ch);
+                    } catch (Exception $exception) {
+                        $get_sms_status  = $exception->getMessage();
+                        $customer_status = 'Failed';
+                    }
+                    break;
+
+                case SendingServer::TYPE_VERIFYSMSURWAY:
+
+                    $authData = [
+                        'email'    => $sending_server->c1,
+                        'password' => $sending_server->password,
+                    ];
+
+                    try {
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $sending_server->auth_link);
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
+                        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($authData));
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                            'Content-Type: application/x-www-form-urlencoded',
+                            'Accept: application/json',
+                        ]);
+                        $result = curl_exec($ch);
+
+                        if (curl_errno($ch)) {
+                            $get_sms_status  = curl_error($ch);
+                            $customer_status = 'Failed';
+                        } else {
+                            $get_data = json_decode($result, true);
+
+                            if (isset($get_data) && is_array($get_data) && array_key_exists('token', $get_data)) {
+
+                                $parameters = [
+                                    'to'       => $phone,
+                                    'otp_code' => $message,
+                                ];
+
+                                $curl = curl_init();
+                                curl_setopt($curl, CURLOPT_URL, $sending_server->otp_api_link);
+                                curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
+                                curl_setopt($curl, CURLOPT_FOLLOWLOCATION, 0);
+                                curl_setopt($curl, CURLOPT_CUSTOMREQUEST, 'POST');
+                                curl_setopt($curl, CURLOPT_POSTFIELDS, http_build_query($parameters));
+                                curl_setopt($curl, CURLOPT_HTTPHEADER, [
+                                    'Authorization: Bearer ' . $get_data['token'],
+                                    'Accept: application/json',
+                                ]);
+                                $response = curl_exec($curl);
+
+
+                                if (curl_errno($curl)) {
+                                    $get_sms_status  = curl_error($curl);
+                                    $customer_status = 'Failed';
+                                } else {
+                                    $smsData = json_decode($response, true);
+
+                                    if (isset($smsData) && is_array($smsData) && array_key_exists('success', $smsData) && array_key_exists('message', $smsData)) {
+                                        if ($smsData['success']) {
+                                            $get_sms_status = $customer_status = 'Delivered';
+                                        } else {
+                                            $get_sms_status  = $smsData['message'];
+                                            $customer_status = 'Failed';
+                                        }
+
+                                    } else if (array_key_exists('message', $smsData)) {
+                                        $get_sms_status  = $smsData['message'];
+                                        $customer_status = 'Failed';
+                                    } else {
+                                        $get_sms_status  = $response;
+                                        $customer_status = 'Failed';
+                                    }
+                                }
+                                curl_close($curl);
+                            } else {
+                                $get_sms_status  = $result;
+                                $customer_status = 'Failed';
+                            }
+                        }
+                        curl_close($ch);
+                    } catch (Exception $exception) {
+                        $get_sms_status  = $exception->getMessage();
+                        $customer_status = 'Failed';
+                    }
+                    break;
+
+                case SendingServer::TYPE_FORDEMO:
+                    $get_sms_status = $customer_status = "Delivered";
+                    break;
+
                 default:
                     $get_sms_status  = __('locale.sending_servers.sending_server_not_found');
                     $customer_status = 'Failed';
@@ -14375,6 +16751,13 @@
             }
 
             $cost = substr_count($get_sms_status, 'Delivered') == 1 ? $data['cost'] : '0';
+
+
+            if ( ! isset($customer_status)) {
+                $customer_status = $get_sms_status;
+            }
+
+            $customer_status = substr_count($customer_status, 'Delivered') == 1 ? 'Delivered' : 'Failed';
 
             $reportsData = [
                 'user_id'           => $data['user_id'],
@@ -14401,10 +16784,10 @@
             }
 
             if (isset($data['api_key'])) {
-                $reportsData['api_key'] = $data['api_key'];
-                $reportsData['send_by'] = 'api';
+                $reportsData['api_key']   = $data['api_key'];
+                $reportsData['direction'] = Reports::DIRECTION_API;
             } else {
-                $reportsData['send_by'] = 'from';
+                $reportsData['direction'] = Reports::DIRECTION_OUTGOING;
             }
 
             $status = Reports::create($reportsData);

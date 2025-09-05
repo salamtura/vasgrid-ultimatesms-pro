@@ -1,3 +1,4 @@
+@php use App\Library\Tool;use App\Models\Notifications; @endphp
 @if(isset($configData["mainLayoutType"]) && $configData["mainLayoutType"] == 'horizontal')
     <nav class="header-navbar navbar-expand-lg navbar navbar-fixed align-items-center navbar-shadow navbar-brand-center {{ $configData['navbarColor'] }}"
          data-nav="brand-center">
@@ -5,12 +6,12 @@
             <ul class="nav navbar-nav">
                 @if(Auth::user()->active_portal == 'customer' && Auth::user()->is_customer == 1 && Auth::user()->customer->activeSubscription())
                     <li class="nav-item"><a class="navbar-brand" href="{{route('user.home')}}">
-                            <span class="brand-logo"><img src="{{asset(config('app.logo'))}}" alt="app logo"/></span>
+                            <span class="brand-logo"><img src="{{asset(config('app.logo'))}}" alt="app logo" /></span>
                         </a>
                     </li>
                 @else
                     <li class="nav-item"><a class="navbar-brand" href="{{route('admin.home')}}">
-                            <span class="brand-logo"><img src="{{asset(config('app.logo'))}}" alt="app logo"/></span>
+                            <span class="brand-logo"><img src="{{asset(config('app.logo'))}}" alt="app logo" /></span>
                         </a>
                     </li>
                 @endif
@@ -85,7 +86,7 @@
                             <a class="nav-link" href="javascript:void(0);" data-bs-toggle="dropdown">
                                 <i class="ficon" data-feather="bell"></i>
                                 @php
-                                    $count = \App\Models\Notifications::where('user_id', Auth::user()->id)->where('mark_read', 0)->count();
+                                    $count = Notifications::where('user_id', Auth::user()->id)->where('mark_read', 0)->count();
                                 @endphp
                                 @if($count)
                                     <span class="badge rounded-pill bg-danger badge-up">{{ $count }}</span>
@@ -101,7 +102,7 @@
                                 </li>
                                 <li class="scrollable-container media-list">
 
-                                    @foreach(\App\Models\Notifications::where('user_id', Auth::user()->id)->where('mark_read', 0)->latest()->take('10')->cursor() as $value)
+                                    @foreach(Notifications::where('user_id', Auth::user()->id)->where('mark_read', 0)->latest()->take('10')->cursor() as $value)
 
                                         <a class="d-flex" href="{{ route('user.account', ['tab' => 'notification']) }}">
                                             <div class="list-item d-flex align-items-start">
@@ -257,7 +258,7 @@
                                                         @break
                                                 @endswitch
                                                 <small>
-                                                    <time class="media-meta">{{ \App\Library\Tool::formatHumanTime($value->created_at) }}</time>
+                                                    <time class="media-meta">{{ Tool::formatHumanTime($value->created_at) }}</time>
                                                 </small>
 
                                             </div>
@@ -277,7 +278,7 @@
                             <li class="nav-item balance-top-up">
                                 <div class="show-balance">
                                     <span class="show-balance-text text-uppercase">{{ __('locale.labels.sms_credit') }}</span>
-                                    <span class="show-balance-unit">{{ Auth::user()->sms_unit == '-1' ? __('locale.labels.unlimited') : \App\Library\Tool::format_number(Auth::user()->sms_unit) }}</span>
+                                    <span class="show-balance-unit">{{ Auth::user()->sms_unit == '-1' ? __('locale.labels.unlimited') : Tool::format_number(Auth::user()->sms_unit) }}</span>
                                 </div>
                                 <a class="nav-link top-up-url d-sm-block" href="{{ route('user.account.top_up') }}">
                                     <button type="button" class="btn btn-sm btn-outline-success">
@@ -304,7 +305,7 @@
                                 </div>
                                 <span class="avatar">
                             <img class="round" src="{{ route('user.avatar', Auth::user()->uid)  }}"
-                                 alt="{{config('app.name')}}" height="40" width="40"/>
+                                 alt="{{config('app.name')}}" height="40" width="40" />
                         </span>
                             </a>
 
@@ -328,28 +329,45 @@
                                 <h6 class="dropdown-header">{{__('locale.labels.manage_profile')}}</h6>
                                 <div class="dropdown-divider"></div>
 
-                                <a class="dropdown-item" href="{{ route('user.account') }}"><i class="me-50"
-                                                                                               data-feather="user"></i>{{ __('locale.labels.profile') }}
-                                </a>
+                                @php
+                                    $isParentImpersonation = session()->has('parent_user_id') && session()->has('temp_user_id');
+                                @endphp
 
-                                @if(Auth::user()->active_portal == 'customer' && Auth::user()->is_customer == 1)
-                                    <a class="dropdown-item" href="{{route('customer.subscriptions.index')}}">
-                                        <i class="me-50" data-feather="shopping-cart"></i>
-                                        {{ __('locale.labels.billing') }}
+
+                                @if(! $isParentImpersonation)
+
+                                    <a class="dropdown-item" href="{{ route('user.account') }}"><i class="me-50"
+                                                                                                   data-feather="user"></i>{{ __('locale.labels.profile') }}
                                     </a>
 
-                                    <a class="dropdown-item" href="{{route('user.account.pricing')}}">
-                                        <i class="me-50" data-feather="tag"></i>
-                                        {{ __('locale.plans.pricing') }}
-                                    </a>
+                                    @if(Auth::user()->active_portal == 'customer' && Auth::user()->is_customer == 1)
+                                        <a class="dropdown-item" href="{{route('customer.subscriptions.index')}}">
+                                            <i class="me-50" data-feather="shopping-cart"></i>
+                                            {{ __('locale.labels.billing') }}
+                                        </a>
 
-                                    <a class="dropdown-item" href="{{route('user.account.announcement')}}">
-                                        <i class="me-50" data-feather="tv"></i>
-                                        {{ __('locale.menu.Announcements') }}
-                                    </a>
+                                        <a class="dropdown-item" href="{{route('user.account.pricing')}}">
+                                            <i class="me-50" data-feather="tag"></i>
+                                            {{ __('locale.plans.pricing') }}
+                                        </a>
+
+                                        <a class="dropdown-item" href="{{route('user.account.announcement')}}">
+                                            <i class="me-50" data-feather="tv"></i>
+                                            {{ __('locale.menu.Announcements') }}
+                                        </a>
+
+                                        @if(config('account.create_subaccount'))
+                                            <a class="dropdown-item" href="{{route('customer.sub_accounts.index')}}">
+                                                <i class="me-50" data-feather="users"></i>
+                                                {{ __('locale.labels.sub_accounts') }}
+                                            </a>
+                                        @endif
+
+                                    @endif
+
+                                    <div class="dropdown-divider"></div>
                                 @endif
 
-                                <div class="dropdown-divider"></div>
 
                                 <a class="dropdown-item" href="{{ route('logout') }}"
                                    onclick="event.preventDefault(); document.getElementById('logout-form').submit();"><i

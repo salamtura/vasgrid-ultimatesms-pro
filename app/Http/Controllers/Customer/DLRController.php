@@ -5,6 +5,7 @@
     use App\Events\MessageReceived;
     use App\Http\Controllers\Controller;
     use App\Library\SMSCounter;
+    use App\Library\SpinText;
     use App\Models\Blacklists;
     use App\Models\Campaigns;
     use App\Models\ChatBox;
@@ -21,11 +22,15 @@
     use App\Models\SendingServer;
     use App\Models\User;
     use App\Repositories\Eloquent\EloquentCampaignRepository;
+    use Exception;
+    use Giggsey\Locale\Locale;
     use Illuminate\Http\JsonResponse;
     use Illuminate\Http\Request;
     use Illuminate\Support\Facades\DB;
+    use Illuminate\Support\Facades\Http;
     use libphonenumber\NumberParseException;
     use libphonenumber\PhoneNumberUtil;
+    use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
     use Throwable;
     use Twilio\TwiML\Messaging\Message;
     use Twilio\TwiML\MessagingResponse;
@@ -35,24 +40,32 @@
         /**
          * update dlr
          */
-        public static function updateDLR($message_id, $status): mixed
+        public static function updateDLR($message_id, $status): JsonResponse
         {
 
             $status = ucfirst(strtolower($status));
 
             $customer_status = match ($status) {
-                'Delivered' => 'Delivered',
+                'Delivered', 'Delivrd', 'Sent' => 'Delivered',
                 'Undeliverable', 'Undeliv' => 'Undelivered',
-                'Expired' => 'Expired',
-                'Enroute' => 'Enroute',
+                'Expired', 'Deleted' => 'Expired',
+                'Enroute', 'Ates' => 'Enroute',
                 'Skipped' => 'Skipped',
                 'Rejected', 'Rejectd' => 'Rejected',
-                'Accepted' => 'Accepted',
+                'Accepted', 'Acceptd' => 'Accepted',
                 default => 'Failed',
             };
 
 
-            $get_data = Reports::whereLike(['status'], $message_id)->firstOrFail();
+            $get_data = Reports::whereLike(['status'], $message_id)->first();
+
+            if ( ! $get_data) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Message not found',
+                ]);
+            }
+
             $get_data->update(['status' => $status . '|' . $message_id, 'customer_status' => $customer_status]);
 
             if ($get_data->campaign_id) {
@@ -65,7 +78,10 @@
                 ]);
             }
 
-            return $status;
+            return response()->json([
+                'status'  => 'success',
+                'message' => $status . ' | ' . $message_id,
+            ]);
 
         }
 
@@ -268,16 +284,16 @@
 
         public function dlrEasySendSMS(Request $request)
         {
-            $message_id = $request->input('messageid');
-            $status     = $request->input('status');
-            $phone      = $request->input('mobile');
-            $sender_id  = $request->input('sender');
+            $message_id = $request->input('sms_id');
+            $status     = $request->input('response');
+            $phone      = $request->input('msisdn');
+            $sender_id  = $request->input('source');
 
             if ( ! isset($message_id) && ! isset($status)) {
                 return 'Message ID and status not found';
             }
 
-            if ($status == 'delivered') {
+            if ($status == 'DELIVRD') {
                 $status = 'Delivered';
             }
 
@@ -548,12 +564,31 @@
                         'message'           => $message,
                         'media_url'         => $media_url,
                         'sms_type'          => $sms_type,
-                        'send_by'           => 'to',
+                        'direction'         => Reports::DIRECTION_INCOMING,
                         'sending_server_id' => $sending_servers->id,
                     ]);
 
                     event(new MessageReceived($user, $message, $chatBox));
                     //  $user->notify(new \App\Notifications\MessageReceived($message, $to));
+
+                    if (isset($user->webhook_url)) {
+                        $countryName = Locale::getDisplayRegion('-' . $iso_code, 'en');
+                        // Prepare data to send to the webhook
+                        $webhookData = [
+                            'to'           => $from,
+                            'from'         => $to,
+                            'content'      => $message,
+                            'country'      => $iso_code,
+                            'country_name' => $countryName,
+                        ];
+
+                        $response = Http::post($user->webhook_url, $webhookData);
+
+                        if ($response->failed()) {
+                            $failed .= 'Failed to forward SMS to webhook';
+                        }
+
+                    }
                 } else {
                     $failed .= 'Failed to create chat message ';
                 }
@@ -606,12 +641,15 @@
                                     if ($contact->send_keyword_message) {
                                         if (isset($keyword->reply_text)) {
 
+                                            $spinTax         = new SpinText();
+                                            $keyword_message = $spinTax->process($keyword->reply_text);
+
                                             $getStatus = $sendMessage->quickSend($campaign, [
                                                 'phone_number'   => $keyword->sender_id,
                                                 'sender_id'      => $keyword->sender_id,
                                                 'originator'     => 'phone_number',
                                                 'sms_type'       => $sms_type,
-                                                'message'        => $keyword->reply_text,
+                                                'message'        => $keyword_message,
                                                 'recipient'      => $phone,
                                                 'user'           => $user,
                                                 'country_code'   => $country_code,
@@ -699,13 +737,15 @@
 
                                     if (isset($contact->send_keyword_message)) {
                                         if (isset($keyword->reply_text)) {
+                                            $spinTax         = new SpinText();
+                                            $keyword_message = $spinTax->process($keyword->reply_text);
 
                                             $getStatus = $sendMessage->quickSend($campaign, [
                                                 'phone_number'   => $keyword->sender_id,
                                                 'sender_id'      => $keyword->sender_id,
                                                 'originator'     => 'phone_number',
                                                 'sms_type'       => $sms_type,
-                                                'message'        => $keyword->reply_text,
+                                                'message'        => $keyword_message,
                                                 'recipient'      => $phone,
                                                 'user'           => $user,
                                                 'country_code'   => $country_code,
@@ -756,13 +796,17 @@
                     } else {
 
                         if (isset($keyword->reply_text)) {
+
+                            $spinTax         = new SpinText();
+                            $keyword_message = $spinTax->process($keyword->reply_text);
+
                             $sendMessage = new EloquentCampaignRepository($campaign = new Campaigns());
                             $getStatus   = $sendMessage->quickSend($campaign, [
                                 'phone_number'   => $keyword->sender_id,
                                 'sender_id'      => $keyword->sender_id,
                                 'originator'     => 'phone_number',
                                 'sms_type'       => $sms_type,
-                                'message'        => $keyword->reply_text,
+                                'message'        => $keyword_message,
                                 'recipient'      => $phone,
                                 'user'           => $user,
                                 'country_code'   => $country_code,
@@ -787,7 +831,7 @@
                     'sms_type'          => $sms_type,
                     'status'            => $status,
                     'customer_status'   => $customer_status,
-                    'send_by'           => 'to',
+                    'direction'         => Reports::DIRECTION_INCOMING,
                     'cost'              => $cost,
                     'sms_count'         => $sms_count,
                     'media_url'         => $media_url,
@@ -866,6 +910,54 @@
                 $cost          = ceil($message_count);
 
                 $feedback = $this::inboundDLR($to, $message, 'Twilio', $cost, $from);
+            }
+
+            if ($feedback == 'Success') {
+                return $response;
+            }
+
+            return $response->message($feedback);
+        }
+
+        /**
+         * twilio inbound sms
+         *
+         *
+         * @throws NumberParseException
+         * @throws Throwable
+         */
+        public function inboundDemo(Request $request): Message|MessagingResponse
+        {
+            $to      = $request->input('From');
+            $from    = $request->input('To');
+            $message = $request->input('Body');
+
+            if ($message == 'NULL') {
+                $message = null;
+            }
+
+            $response = new MessagingResponse();
+
+            if ($to == null || $from == null) {
+                $response->message('From and To value required');
+
+                return $response;
+            }
+
+            $feedback = 'Success';
+
+            $NumMedia = (int) $request->input('NumMedia');
+            if ($NumMedia > 0) {
+                $cost = 1;
+                for ($i = 0; $i < $NumMedia; $i++) {
+                    $mediaUrl = $request->input("MediaUrl$i");
+                    $feedback = $this::inboundDLR($to, $message, 'Twilio', $cost, $from, $mediaUrl);
+                }
+            } else {
+                $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
+                $cost          = ceil($message_count);
+
+                $feedback = $this::inboundDLR($to, $message, SendingServer::TYPE_FORDEMO, $cost, $from);
             }
 
             if ($feedback == 'Success') {
@@ -1111,7 +1203,7 @@
 
             $get_data = json_decode($get_data, true);
 
-            if (isset($get_data) && is_array($get_data) && array_key_exists('data', $get_data) && array_key_exists('payload', $get_data['data'])&& array_key_exists('direction', $get_data['data']['payload'])) {
+            if (isset($get_data) && is_array($get_data) && array_key_exists('data', $get_data) && array_key_exists('payload', $get_data['data']) && array_key_exists('direction', $get_data['data']['payload'])) {
                 if ($get_data['data']['payload']['direction'] == 'inbound') {
                     $to      = $get_data['data']['payload']['from']['phone_number'];
                     $from    = $get_data['data']['payload']['to'][0]['phone_number'];
@@ -1335,7 +1427,7 @@
          * cm com delivery reports
          *
          *
-         * @return mixed|string
+         * @return JsonResponse|string
          */
         public function dlrCM(Request $request)
         {
@@ -2350,24 +2442,483 @@
          */
         public function inboundNotifyre(Request $request)
         {
+
+            $data    = $request->all();
             $inbound = $request->input('Event');
 
-            if ($inbound != 'sms_received') {
-                return 'Not inbound message';
+            if ($inbound == 'sms_received' && is_array($request->input('Payload'))) {
+
+                $to      = $data['Payload']['SenderNumber'];
+                $from    = $data['Payload']['RecipientNumber'];
+                $message = $data['Payload']['Message'];
+
+                if ($to == null || $message == null || $from == null) {
+                    return 'Destination, source number and message value required';
+                }
+
+                $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
+                $cost          = ceil($message_count);
+
+                return $this::inboundDLR($to, $message, SendingServer::TYPE_NOTIFYRE, $cost, $from);
             }
 
-            $to      = $request->input('SenderNumber');
-            $from    = $request->input('RecipientNumber');
-            $message = $request->input('Message');
+            return response()->json([
+                'status'  => 'success',
+                'message' => 'SMS Sent Event fired',
+            ]);
+        }
 
-            if ($to == null || $message == null || $from == null) {
-                return 'Destination, source number and message value required';
+
+        /**
+         * @throws Throwable
+         * @throws NumberParseException
+         */
+        public function inboundSMSGateway(Request $request)
+        {
+
+            $data = $request->get('messages');
+
+            if (empty($data)) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Request is empty',
+                ]);
+            }
+
+// Decode the JSON string into an associative array
+            $messages = json_decode($data, true);
+
+// Array to store the matched results
+            $matchedResults = [];
+
+            foreach ($messages as $message) {
+                // Check if the number is in E.164 format (e.g., starts with '+')
+                if (isset($message['number']) && preg_match('/^\+\d+$/', $message['number']) && isset($message['status']) && $message['status'] == 'Received') {
+                    $matchedResults[] = [
+                        'number'   => str_replace(['+', '(', ')', '-'], '', $message['number']),
+                        'deviceID' => $message['deviceID'],
+                        'message'  => $message['message'],
+                        'simSlot'  => $message['simSlot'],
+                    ];
+                }
+            }
+
+            if (count($matchedResults) <= 0) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'No number found',
+                ]);
+            }
+
+            foreach ($matchedResults as $result) {
+
+                $to       = $result['number'];
+                $deviceID = $result['deviceID'];
+                $message  = $result['message'];
+                $simSlot  = $result['simSlot'];
+
+                $sending_server = SendingServer::where('settings', SendingServer::TYPE_EASYSMSXYZ)
+                    ->where('status', 1)
+                    ->where('device_id', $deviceID)
+                    ->first();
+
+                if ($sending_server) {
+
+                    $gateway_url = str_replace('/services/send.php', '/services/get-devices.php', $sending_server->api_link);
+
+                    $parameters = [
+                        'key' => $sending_server->api_key,
+                    ];
+
+                    $ch = curl_init();
+                    curl_setopt($ch, CURLOPT_URL, $gateway_url);
+                    curl_setopt($ch, CURLOPT_POST, true);
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                    curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36');
+                    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                    curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($parameters));
+                    $response = curl_exec($ch);
+                    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+
+                    if (curl_errno($ch)) {
+                        return response()->json([
+                            'status'  => 'error',
+                            'message' => curl_error($ch),
+                        ]);
+                    } else {
+                        if ($httpCode == 200) {
+                            $json = json_decode($response, true);
+
+                            if ( ! $json) {
+                                if (empty($response)) {
+                                    return response()->json([
+                                        'status'  => 'error',
+                                        'message' => 'Missing data in request.',
+                                    ]);
+                                } else {
+                                    return response()->json([
+                                        'status'  => 'error',
+                                        'message' => $response,
+                                    ]);
+                                }
+                            } else {
+                                if ($json['success']) {
+
+// Extract the E.164 phone numbers from the `sims` array
+                                    $sims         = $json['data']['devices'][0]['sims'];
+                                    $phoneNumbers = array_map(function ($sim) {
+                                        // Extract the phone number using a regular expression
+                                        preg_match('/\+\d+/', $sim, $matches);
+
+                                        return $matches[0] ?? null;
+                                    }, $sims);
+
+                                    if (count($phoneNumbers) > 0) {
+                                        $from = str_replace(['+', '(', ')', '-'], '', $phoneNumbers[$simSlot]);
+
+
+                                        if ($to == null || $message == null || $from == null) {
+                                            return response()->json([
+                                                'status'  => 'error',
+                                                'message' => 'Destination, source number and message value required',
+                                            ]);
+                                        }
+
+                                        $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
+                                        $cost          = ceil($message_count);
+
+                                        return $this::inboundDLR($to, $message, $sending_server->settings, $cost, $from);
+                                    }
+
+                                } else {
+
+                                    return response()->json([
+                                        'status'  => 'error',
+                                        'message' => $json['error']['message'],
+                                    ]);
+                                }
+                            }
+                        } else {
+                            return response()->json([
+                                'status'  => 'error',
+                                'message' => 'Error Code: ' . $httpCode,
+                            ]);
+                        }
+                    }
+                    curl_close($ch);
+                }
+
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Sending server not found',
+                ]);
+            }
+
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Request is empty',
+            ]);
+
+        }
+
+
+        /**
+         * @throws Throwable
+         * @throws NumberParseException
+         */
+        public function inboundEjoin(Request $request)
+        {
+
+            $to      = $request->input('from');
+            $from    = $request->input('receiver');
+            $content = $request->input('content');
+
+
+            if ($to == null || $from == null || $content == null) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Destination, source number and message value required',
+                ]);
+            }
+
+            $to   = str_replace(['(', ')', '+', '-', ' '], '', trim($to));
+            $from = str_replace(['(', ')', '+', '-', ' '], '', trim($from));
+
+// Use regular expression to remove lines that start with 'Sender', 'Receiver', 'SMSC', or 'SCTS'
+            $filteredContent = preg_replace('/^(Sender|Receiver|SMSC|SCTS):.*$/m', '', $content);
+
+// Trim any leftover newlines or spaces
+            $message = trim($filteredContent);
+
+
+            $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
+            $cost          = ceil($message_count);
+
+            return $this::inboundDLR($to, $message, 'Ejoin', $cost, $from);
+        }
+
+
+        public function inboundTxtria(Request $request)
+        {
+            logger($request->all());
+        }
+
+        /**
+         * @throws Throwable
+         * @throws NumberParseException
+         */
+        public function inboundD7networks(Request $request)
+        {
+
+            $to      = $request->input('receiver');
+            $from    = $request->input('sender');
+            $message = $request->input('text');
+
+
+            if ($to == null || $from == null || $message == null) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Destination, source number and message value required',
+                ]);
+            }
+
+            $to   = str_replace(['(', ')', '+', '-', ' '], '', trim($to));
+            $from = str_replace(['(', ')', '+', '-', ' '], '', trim($from));
+
+
+            $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
+            $cost          = ceil($message_count);
+
+            return $this::inboundDLR($to, $message, SendingServer::TYPE_D7NETWORKS, $cost, $from);
+        }
+
+        /**
+         * inbound Diafaan messages
+         *
+         *
+         * @throws NumberParseException
+         * @throws Throwable
+         */
+        public function inboundDiafaan(Request $request): JsonResponse|string
+        {
+            $to      = $request->input('to');
+            $from    = $request->input('from');
+            $message = $request->input('message');
+
+            if ($to == null || $from == null || $message == null) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Destination, source number and message value required',
+                ]);
             }
 
             $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
             $cost          = ceil($message_count);
 
-            return $this::inboundDLR($to, $message, SendingServer::TYPE_NOTIFYRE, $cost, $from);
+            return $this::inboundDLR($to, $message, SendingServer::TYPE_DIAFAAN, $cost, $from);
+        }
+
+
+        public function inboundReceiveWebhook(User $user, Request $request)
+        {
+
+            $response = new MessagingResponse();
+
+            try {
+
+                $to      = $request->input('From');
+                $from    = $request->input('To');
+                $message = $request->input('Body');
+
+                if ($message == 'NULL') {
+                    $message = null;
+                }
+
+                if ($to == null || $from == null) {
+                    $response->message('From and To value required');
+
+                    return $response;
+                }
+
+
+                if (isset($user->webhook_url)) {
+
+                    $to = str_replace(['(', ')', '+', '-', ' '], '', trim($to));
+
+                    $phoneNumberUtil   = PhoneNumberUtil::getInstance();
+                    $phoneNumberObject = $phoneNumberUtil->parse('+' . $to);
+                    $iso_code          = $phoneNumberUtil->getRegionCodeForNumber($phoneNumberObject);
+
+
+                    $countryName = Locale::getDisplayRegion('-' . $iso_code, 'en');
+                    // Prepare data to send to the webhook
+                    $webhookData = [
+                        'to'           => $from,
+                        'from'         => $to,
+                        'content'      => $message,
+                        'country'      => $iso_code,
+                        'country_name' => $countryName,
+                    ];
+
+                    $httpResponse = Http::post($user->webhook_url, $webhookData);
+
+                    if ($httpResponse->failed()) {
+                        $response->message('Failed to forward SMS to webhook');
+
+                        return $response;
+                    }
+
+                }
+
+                $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
+                $cost          = ceil($message_count);
+
+                $feedback = $this::inboundDLR($to, $message, 'Twilio', $cost, $from);
+
+                return $response->message($feedback);
+            } catch (Exception|Throwable|NotFoundHttpException $e) {
+                $response->message($e->getMessage());
+
+                return $response;
+            }
+        }
+
+
+        public function dlrClosum(Request $request)
+        {
+
+            if (count($request->all()) <= 0) {
+
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Request is empty',
+                ]);
+            }
+
+            $message_id = $request->get('msgid');
+            $status     = $request->get('status');
+
+            if ( ! isset($message_id) && ! isset($status)) {
+
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Message ID and status not found',
+                ]);
+            }
+
+            if ($status == 'delivered' || $status == 'accepted') {
+                $status = 'Delivered';
+            }
+
+            $this::updateDLR($message_id, $status);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Success',
+            ]);
+        }
+
+
+        /**
+         * Fortytwo delivery reports
+         *
+         * @return JsonResponse|void
+         */
+        public function dlrFortytwo(Request $request)
+        {
+            $message_id = $request->input('api_job_id');
+            $status     = $request->input('data.0.status');
+
+            if ( ! isset($message_id) && ! isset($status)) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Message ID and status not found',
+                ]);
+            }
+            if ($status == 'DELIVRD') {
+                $status = 'Delivered';
+            } else {
+                $status = ucfirst(strtolower($status));
+            }
+
+            $this::updateDLR($message_id, $status);
+
+        }
+
+        /**
+         * Fortytwo inbound messages
+         *
+         * @param Request $request
+         * @return JsonResponse|string
+         * @throws NumberParseException
+         * @throws Throwable
+         */
+        public function inboundFortytwo(Request $request)
+        {
+            $data = $request->all();
+
+            if (isset($data['api_job_id']) && isset($data['data']) && is_array($data['data'])) {
+                foreach ($data['data'] as $message) {
+                    if (isset($message['type']) && $message['type'] === 'MESSENGER') {
+                        $to          = $message['to'];
+                        $from        = $message['messenger_from'] ?? $message['sms_from'];
+                        $messageText = $message['message'] ?? '';
+
+                        if (empty($to) || empty($from) || empty($messageText)) {
+                            return response()->json([
+                                'status'  => 'error',
+                                'message' => 'Missing required parameters',
+                            ]);
+                        }
+
+                        $message_count = strlen(preg_replace('/\s+/', ' ', trim($messageText))) / 160;
+                        $cost          = ceil($message_count);
+
+                        return $this::inboundDLR($to, $messageText, 'Fortytwo', $cost, $from);
+                    }
+                }
+            }
+
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Invalid request format',
+            ]);
+        }
+
+
+        /**
+         * @throws Throwable
+         * @throws NumberParseException
+         */
+        public function inboundTextGrid(Request $request)
+        {
+
+            if ($request->has('SmsStatus') && $request->has('To') && $request->has('From') && $request->has('Body') && $request->get('SmsStatus') == 'received') {
+
+                $to      = $request->input('From');
+                $from    = $request->input('To');
+                $message = $request->input('Body');
+
+                if ($to == null || $from == null || $message == null) {
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => 'Missing required parameters',
+                    ]);
+                }
+
+                $message_count = strlen(preg_replace('/\s+/', ' ', trim($message))) / 160;
+                $cost          = ceil($message_count);
+
+                return $this::inboundDLR($to, $message, SendingServer::TYPE_TEXTGRID, $cost, $from);
+            }
+
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Invalid request format',
+            ]);
+
         }
 
     }

@@ -16,12 +16,11 @@
                     <span>{{ __('locale.subscription.current_plan_notification') }}</span>
                 </div>
                 <div class="mb-1">
-                    <h5>{{ Tool::format_price($plan->price, $plan->currency->format) }} {{ __('locale.labels.per') }} {{ $plan->displayFrequencyTime() }}
+                    <h5>{{ Tool::format_price($plan->price, $plan->currency->format) }} ({{ $plan->displayFrequencyTime(__('locale.labels.per')) }})
                         @if($plan->is_popular)
                             <span class="badge badge-light-primary ms-50">{{ __('locale.labels.popular') }}</span>
                         @endif
                     </h5>
-                    <span>{{ $plan->description }}</span>
                 </div>
             </div>
 

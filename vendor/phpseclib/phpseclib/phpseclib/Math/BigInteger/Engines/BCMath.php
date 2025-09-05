@@ -297,8 +297,7 @@ class BCMath extends Engine
      */
     public function gcd(BCMath $n)
     {
-        extract($this->extendedGCD($n));
-        /** @var BCMath $gcd */
+        $gcd = $this->extendedGCD($n)['gcd'];
         return $gcd;
     }
 
@@ -336,7 +335,7 @@ class BCMath extends Engine
      */
     public function bitwise_or(BCMath $x)
     {
-        return $this->bitwiseXorHelper($x);
+        return $this->bitwiseOrHelper($x);
     }
 
     /**

@@ -9,6 +9,7 @@
     use App\Console\Commands\CheckSubscription;
     use App\Console\Commands\CheckUserPreferences;
     use App\Console\Commands\CleanDatabase;
+    use App\Console\Commands\CleanUpJobMonitors;
     use App\Console\Commands\ClearCampaign;
     use App\Console\Commands\DiafaanDLR;
     use App\Console\Commands\InitPlugin;
@@ -22,7 +23,6 @@
     use App\Console\Commands\VisionUpInboundMessage;
     use Illuminate\Console\Scheduling\Schedule;
     use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
-    use Log;
 
     class Kernel extends ConsoleKernel
     {
@@ -50,6 +50,7 @@
             InitPlugin::class,
             CleanDatabase::class,
             DiafaanDLR::class,
+            CleanUpJobMonitors::class,
         ];
 
         /**
@@ -80,9 +81,10 @@
                 $schedule->command('keywords:check')->daily();
                 $schedule->command('numbers:check')->daily();
                 $schedule->command('senderid:check')->daily();
-                $schedule->command('user:preferences')->daily();
+                $schedule->command('user:preferences')->daily()->between('10:00', '18:00');
                 $schedule->command('automation:run')->everyFiveMinutes();
                 $schedule->command('app:clean-database')->monthly();
+                // $schedule->command('jobs:cleanup-monitors')->everyThirtyMinutes();
             }
         }
 

@@ -43,7 +43,6 @@ class LanguageSeeder extends Seeder
                         'iso_code' => 'es',
                         'status'   => true,
                 ],
-
                 [
                         'name'     => 'Portuguese',
                         'code'     => 'pt',
@@ -72,6 +71,30 @@ class LanguageSeeder extends Seeder
                         'name'     => 'Slovenian',
                         'code'     => 'sl',
                         'iso_code' => 'sk',
+                        'status'   => true,
+                ],
+                [
+                        'name'     => 'German',
+                        'code'     => 'de',
+                        'iso_code' => 'de',
+                        'status'   => true,
+                ],
+                [
+                        'name'     => 'Russian',
+                        'code'     => 'ru',
+                        'iso_code' => 'ru',
+                        'status'   => true,
+                ],
+                [
+                        'name'     => 'Greek',
+                        'code'     => 'el',
+                        'iso_code' => 'gr',
+                        'status'   => true,
+                ],
+                [
+                        'name'     => 'Georgian',
+                        'code'     => 'ka',
+                        'iso_code' => 'ge',
                         'status'   => true,
                 ],
         ];

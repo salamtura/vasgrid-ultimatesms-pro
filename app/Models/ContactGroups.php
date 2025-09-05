@@ -18,6 +18,7 @@
     use Illuminate\Database\Eloquent\Relations\HasMany;
     use Illuminate\Http\UploadedFile;
     use Illuminate\Support\Collection;
+    use Illuminate\Support\Facades\Cache;
     use Illuminate\Support\Facades\DB;
     use Illuminate\Support\Facades\Validator;
     use League\Csv\Reader;
@@ -45,6 +46,7 @@
         protected $table = 'contact_groups';
 
         public const IMPORT_TEMP_DIR = 'app/tmp/import/';
+        public const EXPORT_TEMP_DIR = 'app/tmp/export/';
 
 
         protected $fillable = [
@@ -710,6 +712,20 @@
             return $this->dispatchWithMonitor($job);
         }
 
+        public function checkBlacklist($phone = null)
+        {
+            $phone       = preg_replace('/[^\d]/', '', $phone);
+            $customer_id = $this->customer_id ?? auth()->id();
+
+            $cacheKey = "blacklist_check_{$customer_id}_{$phone}";
+
+            return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($customer_id, $phone) {
+                return Blacklists::where('user_id', $customer_id)
+                    ->where('number', $phone)
+                    ->exists();
+            });
+        }
+
 
         /**
          * @throws Exception
@@ -777,17 +793,23 @@
                     });
 
                     // validate and filter out invalid records
-                    $data = array_where($data, function ($record) use (&$failed, $invalidRecordCallback, $phoneFieldName) {
+                    $data = collect($data)->filter(function ($record) use (&$failed, $invalidRecordCallback, $phoneFieldName) {
                         [$valid, $errors] = $this->validateCsvRecord($record, $phoneFieldName);
-                        if ( ! $valid) {
+
+                        // Combine the blacklist check into a single condition
+                        $isBlacklisted = $this->checkBlacklist($record[$phoneFieldName]);
+
+                        if ( ! $valid || $isBlacklisted) {
                             $failed += 1;
                             if ( ! is_null($invalidRecordCallback)) {
                                 $invalidRecordCallback($record, $errors);
                             }
+
+                            return false; // Filter out invalid or blacklisted records
                         }
 
-                        return $valid;
-                    });
+                        return true; // Keep valid and non-blacklisted records
+                    })->all(); // Convert back to array if necessary
 
                     // INSERT TO tmp TABLE
                     DB::table('__tmp_subscribers')->insert($data);
@@ -1010,5 +1032,35 @@
                 throw $e;
             }
         }
+
+
+        /**
+         * Version 3.11
+         *
+         * @return mixed
+         *
+         * @throws Exception
+         */
+
+        public function getExportFilePath()
+        {
+            $name = preg_replace('/[^a-zA-Z0-9_\-\.]+/', '_', "{$this->uid}-{$this->name}.csv");
+
+            return $this->getExportTempDir($name);
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function getExportTempDir($file = null)
+        {
+            $base = storage_path(self::EXPORT_TEMP_DIR);
+            if ( ! \Illuminate\Support\Facades\File::exists($base)) {
+                File::makeDirectory($base, 0777, true, true);
+            }
+
+            return Helper::join_paths($base, $file);
+        }
+
 
     }

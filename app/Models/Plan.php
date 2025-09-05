@@ -2,9 +2,12 @@
 
     namespace App\Models;
 
+    use App\Enums\BillingCycleEnum;
     use App\Library\QuotaManager;
+    use App\Library\RateLimit;
     use App\Library\Tool;
     use Carbon\Carbon;
+    use Exception;
     use Illuminate\Contracts\Foundation\Application;
     use Illuminate\Contracts\Translation\Translator;
     use Illuminate\Database\Eloquent\Model;
@@ -205,16 +208,20 @@
         public static function billingCycleValues(): array
         {
             return [
-                'daily'   => [
+                'daily'      => [
                     'frequency_amount' => 1,
                     'frequency_unit'   => 'day',
                 ],
-                'monthly' => [
+                'monthly'    => [
                     'frequency_amount' => 1,
                     'frequency_unit'   => 'month',
                 ],
-                'yearly'  => [
+                'yearly'     => [
                     'frequency_amount' => 1,
+                    'frequency_unit'   => 'year',
+                ],
+                'non_expiry' => [
+                    'frequency_amount' => 999,
                     'frequency_unit'   => 'year',
                 ],
             ];
@@ -225,7 +232,7 @@
          */
         public function isTimeUnlimited(): bool
         {
-            return $this->frequency_unit == 'unlimited';
+            return in_array($this->frequency_unit, ['unlimited', 'unlim']) || $this->billing_cycle == BillingCycleEnum::NON_EXPIRY->value;
         }
 
         /**
@@ -237,13 +244,13 @@
         {
             // unlimited
             if ($this->isTimeUnlimited()) {
-                return __('locale.labels.unlimited');
+                return __('locale.labels.non_expiry');
             }
             if ($this->frequency_amount == 1) {
-                return Tool::getPluralParse(__('locale.labels.'.$this->frequency_unit), $this->frequency_amount);
+                return Tool::getPluralParse(__('locale.labels.' . $this->frequency_unit), $this->frequency_amount);
             }
 
-            return $this->frequency_amount . ' ' . Tool::getPluralParse(__('locale.labels.'.$this->frequency_unit), $this->frequency_amount);
+            return $this->frequency_amount . ' ' . Tool::getPluralParse(__('locale.labels.' . $this->frequency_unit), $this->frequency_amount);
         }
 
         /**
@@ -581,14 +588,21 @@
             return $quota;
         }
 
-        public function PlanCreditPrice(): HasMany
+        public function PlanCreditPrice(int $countryId = null): HasMany
         {
-            return $this->hasMany(PlanSendingCreditPrice::class, 'plan_id');
+            $query = $this->hasMany(PlanSendingCreditPrice::class, 'plan_id');
+
+            // If countryId is passed, filter the results by country_id
+            if ($countryId) {
+                $query->where('country_id', $countryId);
+            }
+
+            return $query;
         }
 
-        public function getCreditPrices()
+        public function getCreditPrices($countryId = null)
         {
-            return $this->PlanCreditPrice();
+            return $this->PlanCreditPrice($countryId);
         }
 
         public function hasCreditPrices()
@@ -596,6 +610,30 @@
             $pss = $this->getCreditPrices()->first();
 
             return is_object($pss);
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function getSendSMSRateLimits()
+        {
+            $limits  = [];
+            $options = $this->getOptions();
+
+            // Sending speed limit (Settings > Security)
+            if ($options['sending_quota'] != RateLimit::UNLIMITED) {
+                $timeUnit = $options['sending_quota_time_unit'];
+                $limit    = $options['sending_quota'];
+
+                $limits[] = new RateLimit(
+                    $limit,
+                    $options['sending_quota_time'],
+                    $timeUnit,
+                    "Plan ({$this->name}) sending speed limit of {$limit} per {$options['sending_quota_time']} {$timeUnit}"
+                );
+            }
+
+            return $limits;
         }
 
     }

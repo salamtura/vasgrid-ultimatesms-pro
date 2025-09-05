@@ -129,6 +129,12 @@
                         rtl: isRtl
                     });
                 }
+
+
+              // Fix: Replace icons after redraw
+              setTimeout(() => {
+                feather.replace();
+              }, 100); // slight delay to ensure DOM update completes
             }
 
             // init table dom
@@ -191,7 +197,7 @@
                         visible: false
                     },
                     {
-                        // sender id
+                        // numbers
                         targets: 3,
                         responsivePriority: 1,
                         render: function (data, type, full) {

@@ -1,132 +1,166 @@
 <?php
 
-namespace App\Http\Controllers\Customer;
+    namespace App\Http\Controllers\Customer;
 
-use App\Http\Controllers\Controller;
-use App\Models\CustomerBasedSendingServer;
-use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Contracts\Foundation\Application;
-use Illuminate\Contracts\View\Factory;
-use Illuminate\Contracts\View\View;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+    use App\Http\Controllers\Controller;
+    use App\Models\CustomerBasedSendingServer;
+    use Illuminate\Auth\Access\AuthorizationException;
+    use Illuminate\Contracts\Foundation\Application;
+    use Illuminate\Contracts\View\Factory;
+    use Illuminate\Contracts\View\View;
+    use Illuminate\Http\JsonResponse;
+    use Illuminate\Http\RedirectResponse;
+    use Illuminate\Http\Request;
+    use Illuminate\Support\Facades\Auth;
 
-class DeveloperController extends Controller
-{
-    /**
-     * update developer settings
-     *
-     * @throws AuthorizationException
-     */
-    public function settings(): View|Factory|RedirectResponse|Application
+    class DeveloperController extends Controller
     {
-        $this->authorize('developers');
+        /**
+         * update developer settings
+         *
+         * @throws AuthorizationException
+         */
+        public function settings(): View|Factory|RedirectResponse|Application
+        {
+            $this->authorize('developers');
 
-        $breadcrumbs = [
-            ['link' => url('dashboard'), 'name' => __('locale.menu.Dashboard')],
-            ['name' => __('locale.menu.Developers')],
-        ];
+            $breadcrumbs = [
+                ['link' => url('dashboard'), 'name' => __('locale.menu.Dashboard')],
+                ['name' => __('locale.menu.Developers')],
+            ];
 
-        if (! Auth::user()->customer->activeSubscription()) {
-            return redirect()->route('customer.subscriptions.index')->with([
-                'status' => 'error',
-                'message' => __('locale.customer.no_active_subscription'),
-            ]);
+            if ( ! Auth::user()->customer->activeSubscription()) {
+                return redirect()->route('customer.subscriptions.index')->with([
+                    'status'  => 'error',
+                    'message' => __('locale.customer.no_active_subscription'),
+                ]);
+            }
+
+            $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->get();
+
+            return view('customer.Developers.settings', compact('breadcrumbs', 'sendingServers'));
         }
 
-        $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->get();
+        /**
+         * generate new token
+         */
+        public function generate(): JsonResponse
+        {
 
-        return view('customer.Developers.settings', compact('breadcrumbs', 'sendingServers'));
-    }
+            if (config('app.stage') == 'demo') {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
 
-    /**
-     * generate new token
-     */
-    public function generate(): JsonResponse
-    {
+            $user = Auth::user();
 
-        if (config('app.stage') == 'demo') {
+            $user->tokens()->delete();
+
+            $permissions = json_decode($user->customer->permissions, true);
+            $token       = $user->createToken($user->email, $permissions)->plainTextToken;
+
+            $user->update([
+                'api_token' => $token,
+            ]);
+
             return response()->json([
-                'status' => 'error',
-                'message' => 'Sorry! This option is not available in demo mode',
+                'status'  => 'success',
+                'token'   => $token,
+                'message' => __('locale.customer.token_successfully_regenerate'),
             ]);
         }
 
-        $user = Auth::user();
+        public function docs(): Factory|View|Application
+        {
+            $breadcrumbs = [
+                ['link' => url('dashboard'), 'name' => __('locale.menu.Dashboard')],
+                ['link' => url('developers'), 'name' => __('locale.menu.Developers')],
+                ['name' => __('locale.developers.api_documents')],
+            ];
 
-        $user->tokens()->delete();
+            return view('customer.Developers.documentation', compact('breadcrumbs'));
+        }
 
-        $permissions = json_decode($user->customer->permissions, true);
-        $token = $user->createToken($user->email, $permissions)->plainTextToken;
+        public function sendingServer(Request $request): RedirectResponse
+        {
 
-        $user->update([
-            'api_token' => $token,
-        ]);
+            if (config('app.stage') == 'demo') {
+                return redirect()->route('customer.developer.settings')->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
 
-        return response()->json([
-            'status' => 'success',
-            'token' => $token,
-            'message' => __('locale.customer.token_successfully_regenerate'),
-        ]);
-    }
+            if ( ! isset($request->sending_server)) {
+                return redirect()->route('customer.developer.settings')->with([
+                    'status'  => 'error',
+                    'message' => __('locale.campaigns.sending_server_not_available'),
+                ]);
+            }
 
-    public function docs(): Factory|View|Application
-    {
-        $breadcrumbs = [
-            ['link' => url('dashboard'), 'name' => __('locale.menu.Dashboard')],
-            ['link' => url('developers'), 'name' => __('locale.menu.Developers')],
-            ['name' => __('locale.developers.api_documents')],
-        ];
+            $status = Auth::user()->update([
+                'api_sending_server' => $request->sending_server,
+            ]);
 
-        return view('customer.Developers.documentation', compact('breadcrumbs'));
-    }
+            if ($status) {
+                return redirect()->route('customer.developer.settings')->with([
+                    'status'  => 'success',
+                    'message' => __('locale.settings.settings_successfully_updated'),
+                ]);
+            }
 
-    public function sendingServer(Request $request): RedirectResponse
-    {
-
-        if (config('app.stage') == 'demo') {
             return redirect()->route('customer.developer.settings')->with([
-                'status' => 'error',
-                'message' => 'Sorry! This option is not available in demo mode',
+                'status'  => 'error',
+                'message' => __('locale.exceptions.something_went_wrong'),
             ]);
         }
 
-        if (! isset($request->sending_server)) {
-            return redirect()->route('customer.developer.settings')->with([
-                'status' => 'error',
-                'message' => __('locale.campaigns.sending_server_not_available'),
-            ]);
+        /*Version 3.8*/
+
+        public function httpDocs(): Factory|View|Application
+        {
+            $breadcrumbs = [
+                ['link' => url('dashboard'), 'name' => __('locale.menu.Dashboard')],
+                ['link' => url('developers'), 'name' => __('locale.menu.Developers')],
+                ['name' => __('locale.developers.api_documents')],
+            ];
+
+            return view('customer.Developers.http-documentation', compact('breadcrumbs'));
         }
 
-        $status = Auth::user()->update([
-            'api_sending_server' => $request->sending_server,
-        ]);
 
-        if ($status) {
-            return redirect()->route('customer.developer.settings')->with([
-                'status' => 'success',
+        public function webhookUrl(Request $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return redirect()->route('user.account')->withInput(['tab' => 'webhook'])->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+
+            }
+
+            if ( ! isset($request->webhook_url)) {
+                return redirect()->route('user.account')->withInput(['tab' => 'webhook'])->with([
+                    'status'  => 'error',
+                    'message' => __('locale.developers.webhook_url_required'),
+                ]);
+            }
+
+
+            $user = Auth::user();
+
+            $user->update([
+                'webhook_url' => $request->webhook_url,
+            ]);
+
+            return redirect()->route('user.account')->withInput(['tab' => 'webhook'])->with([
+                'status'  => 'success',
                 'message' => __('locale.settings.settings_successfully_updated'),
             ]);
+
         }
 
-        return redirect()->route('customer.developer.settings')->with([
-            'status' => 'error',
-            'message' => __('locale.exceptions.something_went_wrong'),
-        ]);
     }
-
-    /*Version 3.8*/
-
-    public function httpDocs(): Factory|View|Application
-    {
-        $breadcrumbs = [
-            ['link' => url('dashboard'), 'name' => __('locale.menu.Dashboard')],
-            ['link' => url('developers'), 'name' => __('locale.menu.Developers')],
-            ['name' => __('locale.developers.api_documents')],
-        ];
-
-        return view('customer.Developers.http-documentation', compact('breadcrumbs'));
-    }
-}

@@ -7,6 +7,8 @@
     use App\Http\Requests\SenderID\CustomSenderID;
     use App\Http\Requests\SenderID\PayPaymentRequest;
     use App\Library\Tool;
+    use App\Models\AppConfig;
+    use App\Models\Country;
     use App\Models\Notifications;
     use App\Models\PaymentMethods;
     use App\Models\Senderid;
@@ -134,7 +136,7 @@
                         $checkout_label = __('locale.labels.renew');
                         $status         = '<span class="badge bg-warning text-uppercase">' . __('locale.labels.expired') . '</span>';
                     } else {
-                        $status = '<span class="badge bg-danger text-uppercase">' . __('locale.labels.block') . '</span>';
+                        $status = '<span class="badge bg-danger text-uppercase">' . __('locale.buttons.block') . '</span>';
                     }
 
                     $can_delete = false;
@@ -146,18 +148,18 @@
                     $nestedData['responsive_id'] = '';
                     $nestedData['uid']           = $senderid->uid;
                     $nestedData['sender_id']     = $senderid->sender_id;
-                    $nestedData['price']         = "<div>
-                                                        <p class='text-bold-600'>" . Tool::format_price($senderid->price, $senderid->currency->format) . " </p>
-                                                        <p class='text-muted'>" . $senderid->displayFrequencyTime() . "</p>
+                    $nestedData['price']         = "<div class='d-flex flex-column'>
+                                                        <span class='emp_name text-truncate fw-bold'>" . Tool::format_price($senderid->price, $senderid->currency->format) . " </span>
+                                                        <small class='emp_post text-truncate text-muted'>" . $senderid->displayFrequencyTime() . "</small>
                                                    </div>";
                     $nestedData['status']        = $status;
                     $nestedData['is_checkout']   = $is_checkout;
-
-                    $nestedData['renew_label'] = $checkout_label;
-                    $nestedData['renew']       = route('customer.senderid.pay', $senderid->uid);
-                    $nestedData['delete']      = __('locale.buttons.delete');
-                    $nestedData['can_delete']  = $can_delete;
-                    $data[]                    = $nestedData;
+                    $nestedData['created_at']    = __('locale.labels.created_at') . ': ' . Tool::formatDateTime($senderid->created_at);
+                    $nestedData['renew_label']   = $checkout_label;
+                    $nestedData['renew']         = route('customer.senderid.pay', $senderid->uid);
+                    $nestedData['delete']        = __('locale.buttons.delete');
+                    $nestedData['can_delete']    = $can_delete;
+                    $data[]                      = $nestedData;
 
                 }
             }
@@ -285,7 +287,20 @@
 
             $payment_methods = PaymentMethods::where('status', true)->cursor();
 
-            return view('customer.SenderID.checkout', compact('breadcrumbs', 'pageConfigs', 'senderid', 'payment_methods'));
+            $country   = Country::where('name', Auth::user()->customer->country)->first();
+            $price     = $senderid->price; // $price
+            $taxAmount = 0;
+            $taxRate   = 0;
+
+            if ($country) {
+                $taxRate = AppConfig::getTaxByCountry($country);
+                if ($taxRate > 0) {
+                    $taxAmount = ($price * $taxRate) / 100;
+                    $price     = $price + $taxAmount;
+                }
+            }
+
+            return view('customer.SenderID.checkout', compact('breadcrumbs', 'pageConfigs', 'senderid', 'payment_methods', 'price', 'taxAmount', 'taxRate'));
         }
 
 
@@ -338,6 +353,18 @@
                             'data'      => $data->getData()->data,
                             'type'      => 'sender_id',
                             'post_data' => $senderid->uid,
+                        ]);
+                    }
+
+
+                    if ($request->payment_methods == PaymentMethods::TYPE_NOWPAYMENTS) {
+                        return view('customer.Payments.nowpayments', [
+                            'pay_address' => $data->getData()->pay_address,
+                            'valid_unit'  => $data->getData()->valid_unit,
+                            'type'        => 'sender_id',
+                            'post_data'   => $senderid->uid,
+                            'payment_id'  => $data->getData()->payment_id,
+                            'data'        => $data->getData()->data,
                         ]);
                     }
 

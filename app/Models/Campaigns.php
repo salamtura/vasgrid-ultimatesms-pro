@@ -12,18 +12,24 @@
     use App\Library\Contracts\CampaignInterface;
     use App\Library\Lockable;
     use App\Library\SMSCounter;
+    use App\Library\SpinText;
     use App\Library\Tool;
     use App\Library\Traits\HasCache;
     use App\Library\Traits\HasUid;
     use App\Library\Traits\TrackJobs;
     use Carbon\Carbon;
     use Closure;
+    use DB;
     use Exception;
     use Illuminate\Bus\Batch;
     use Illuminate\Database\Eloquent\Relations\BelongsTo;
     use Illuminate\Database\Eloquent\Relations\HasMany;
+    use Illuminate\Support\Facades\Cache;
     use libphonenumber\NumberParseException;
     use libphonenumber\PhoneNumberUtil;
+    use Monolog\Formatter\LineFormatter;
+    use Monolog\Handler\RotatingFileHandler;
+    use Monolog\Logger;
     use Throwable;
 
     //  use App\Models\ChatBox;
@@ -46,45 +52,38 @@
     {
         use HasCache, HasUid, TrackJobs;
 
+        protected $logger;
+
         /**
          * Campaign status
          */
-        public const STATUS_NEW = 'new';
-
-        public const STATUS_QUEUED = 'queued';
-
-        public const STATUS_SENDING = 'sending';
-
-        public const STATUS_FAILED = 'failed';
-
-        public const STATUS_DELIVERED = 'delivered';
-
-        public const STATUS_CANCELLED = 'cancelled';
-
-        public const STATUS_SCHEDULED = 'scheduled';
-
+        public const STATUS_NEW        = 'new';
+        public const STATUS_QUEUED     = 'queued';
+        public const STATUS_SENDING    = 'sending';
+        public const STATUS_FAILED     = 'failed';
+        public const STATUS_DELIVERED  = 'delivered';
+        public const STATUS_CANCELLED  = 'cancelled';
+        public const STATUS_SCHEDULED  = 'scheduled';
         public const STATUS_PROCESSING = 'processing';
+        public const STATUS_PAUSED     = 'paused';
+        public const STATUS_QUEUING    = 'queuing'; // equiv. to 'queue'
+        public const STATUS_ERROR      = 'error';
+        public const STATUS_DONE       = 'done';
 
-        public const STATUS_PAUSED = 'paused';
+        public const JOB_TYPE_RUN_CAMPAIGN               = 'run-campaign';
+        public const JOB_TYPE_DISPATCH_AND_SEND_MESSAGES = 'dispatch-and-send-messages';
 
-        public const STATUS_QUEUING = 'queuing'; // equiv. to 'queue'
-
-        public const STATUS_ERROR = 'error';
-
-        public const STATUS_DONE = 'done';
 
         /*
          * Campaign type
          */
-        const TYPE_ONETIME = 'onetime';
-
+        const TYPE_ONETIME   = 'onetime';
         const TYPE_RECURRING = 'recurring';
 
         public static array $serverPools = [];
 
         protected $sendingSevers = null;
-
-        protected $senderIds = null;
+        protected $senderIds     = null;
 
         protected $currentSubscription;
 
@@ -577,17 +576,17 @@
             $sms_type = $this->schedule_type;
 
             if ($sms_type == 'onetime') {
-                return '<div>
+                return '<div class="d-flex flex-column align-items-start mb-0">
                         <span class="badge badge-light-info text-uppercase">' . __('locale.labels.scheduled') . '</span>
-                        <p class="text-muted">' . Tool::customerDateTime($this->schedule_time) . '</p>
+                        <span class="emp_post text-truncate text-muted">' . Tool::customerDateTime($this->schedule_time) . '</span>
                     </div>';
             }
             if ($sms_type == 'recurring') {
-                return '<div>
+                return '<div class="d-flex flex-column align-items-start mb-0">
                         <span class="badge badge-light-success text-uppercase">' . __('locale.labels.recurring') . '</span>
-                        <p class="text-muted">' . __('locale.labels.every') . ' ' . $this->displayFrequencyTime() . '</p>
-                        <p class="text-muted">' . __('locale.labels.next_schedule_time') . ': ' . Tool::customerDateTime($this->schedule_time->add($this->frequency_unit, $this->frequency_amount)) . '</p>
-                        <p class="text-muted">' . __('locale.labels.end_time') . ': ' . Tool::customerDateTime($this->recurring_end) . '</p>
+                        <span class="emp_post text-truncate text-muted">' . __('locale.labels.every') . ' ' . $this->displayFrequencyTime() . '</span>
+                        <span class="emp_post text-truncate text-muted">' . __('locale.labels.next_schedule_time') . ': ' . Tool::customerDateTime($this->schedule_time->add($this->frequency_unit, $this->frequency_amount)) . '</span>
+                        <span class="emp_post text-truncate text-muted">' . __('locale.labels.end_time') . ': ' . Tool::customerDateTime($this->recurring_end) . '</span>
                     </div>';
             }
 
@@ -610,39 +609,39 @@
             $status = $this->status;
 
             if ($status == self::STATUS_FAILED || $status == self::STATUS_CANCELLED || $status == self::STATUS_ERROR) {
-                return '<div>
+                return '<div class="d-flex flex-column align-items-start mb-0">
                         <span class="badge bg-danger text-uppercase">' . __('locale.labels.' . $status) . '</span>
-                        <p class="text-muted">' . str_limit($this->last_error, 40) . '</p>
+                        <span class="emp_post text-truncate text-muted">' . str_limit($this->last_error, 40) . '</span>
                     </div>';
             }
             if ($status == self::STATUS_SENDING || $status == self::STATUS_PROCESSING) {
-                return '<div>
-                        <span class="badge bg-primary text-uppercase mr-1 mb-1">' . __('locale.labels.' . $status) . '</span>
-                        <p class="text-muted">' . __('locale.labels.run_at') . ': ' . Tool::customerDateTime($this->run_at) . '</p>
+                return '<div class="d-flex flex-column align-items-start mb-0">
+                        <span class="badge bg-primary text-uppercase mr-1">' . __('locale.labels.' . $status) . '</span>
+                        <span class="emp_post text-truncate text-muted">' . __('locale.labels.run_at') . ': ' . Tool::customerDateTime($this->run_at) . '</span>
                     </div>';
             }
 
             if ($status == self::STATUS_SCHEDULED) {
-                return '<span class="badge bg-info text-uppercase mr-1 mb-1">' . __('locale.labels.scheduled') . '</span>';
+                return '<span class="badge bg-info text-uppercase mr-1">' . __('locale.labels.scheduled') . '</span>';
             }
 
             if ($status == self::STATUS_PAUSED) {
-                return '<div>
+                return '<div class="d-flex flex-column align-items-start mb-0">
                         <span class="badge bg-warning text-uppercase">' . __('locale.labels.paused') . '</span>
-                        <p class="text-muted">' . __('locale.labels.paused_at') . ': ' . Tool::customerDateTime($this->updated_at) . '</p>
+                        <span class="emp_post text-truncate text-muted">' . __('locale.labels.paused_at') . ': ' . Tool::customerDateTime($this->updated_at) . '</span>
                     </div>';
             }
             if ($status == self::STATUS_NEW || $status == self::STATUS_QUEUED) {
-                return '<span class="badge bg-primary text-uppercase">' . __('locale.labels.' . $status) . '</span>';
+                return '<span class="badge bg-warning text-uppercase">' . __('locale.labels.' . $status) . '</span>';
             }
 
             if ($status == self::STATUS_QUEUING) {
                 return '<span class="badge bg-warning text-uppercase">' . __('locale.labels.' . $status) . '</span>';
             }
 
-            return '<div>
-                        <span class="badge bg-success text-uppercase mr-1 mb-1">' . __('locale.labels.done') . '</span>
-                        <p class="text-muted">' . __('locale.labels.delivered_at') . ': ' . Tool::customerDateTime($this->delivery_at == null ? $this->updated_at : $this->delivery_at) . '</p>
+            return '<div class="d-flex flex-column align-items-start mb-0">
+                        <span class="badge bg-success text-uppercase mr-1">' . __('locale.labels.done') . '</span>
+                        <span class="emp_post text-truncate text-muted">' . __('locale.labels.delivered_at') . ': ' . Tool::customerDateTime($this->delivery_at == null ? $this->updated_at : $this->delivery_at) . '</span>
                     </div>';
         }
 
@@ -740,12 +739,28 @@
          * Select only subscribers that are ready for sending.
          * Those whose status is `blacklisted`, `pending` or `unconfirmed` are not included.
          */
-        public function getPendingContacts()
+        public function subscribersToSend()
         {
+            $contactsTable     = Helper::table('contacts');
+            $trackingLogsTable = Helper::table('tracking_logs');
+            $blacklistTable    = Helper::table('blacklists');
 
             return $this->subscribers()
-                ->whereRaw(sprintf(Helper::table('contacts') . '.phone NOT IN (SELECT phone FROM %s t JOIN %s s ON t.contact_id = s.id WHERE t.campaign_id = %s)', Helper::table('tracking_logs'), Helper::table('contacts'), $this->id));
+                ->whereRaw(sprintf(
+                    "%s.phone NOT IN (
+                SELECT c.phone
+                FROM %s t
+                JOIN %s c ON t.contact_id = c.id
+                WHERE t.campaign_id = ?
+            )", $contactsTable, $trackingLogsTable, $contactsTable
+                ), [$this->id])
+                ->whereRaw(sprintf(
+                    "%s.phone NOT IN (
+                SELECT number FROM %s
+            )", $contactsTable, $blacklistTable
+                ));
         }
+
 
         /**
          * update Contact count after delivery
@@ -768,12 +783,13 @@
          */
         public function send($subscriber, $priceOption, $sending_server)
         {
-            if ($this->refreshStatus()->isPaused()) {
-                $this->updateCache();
-                throw new CampaignPausedException();
+            $message = $this->generateMessage($subscriber);
+
+            if (Tool::containsSpintaxPattern($message)) {
+                $spainTax = new SpinText();
+                $message  = $spainTax->process($message);
             }
 
-            $message   = $this->generateMessage($subscriber);
             $sender_id = $this->pickSenderId();
 
             $cost = $this->getCost($priceOption);
@@ -899,6 +915,14 @@
         {
             if (isset($this->dlt_template_id)) {
                 $preparedData['dlt_template_id'] = $this->dlt_template_id;
+            }
+
+            if (isset($this->user->dlt_entity_id)) {
+                $preparedData['dlt_entity_id'] = $this->user->dlt_entity_id;
+            }
+
+            if (isset($this->user->dlt_telemarketer_id)) {
+                $preparedData['dlt_telemarketer_id'] = $this->user->dlt_telemarketer_id;
             }
 
             if (isset($this->api_key)) {
@@ -1041,24 +1065,66 @@
         /**
          * @throws Throwable
          */
-        public function run()
+        public function run($check = true)
         {
+
+            if ($check) {
+                $this->withLock(function () {
+                    if ($this->isSending()) {
+                        throw new Exception('Campaign is already in progress');
+                    }
+                    $this->setSending();
+                });
+            }
+
             // Pause any previous batch no matter what status it is
             // Notice that batches without a job_monitor will not be retrieved
-            $jobs = $this->jobMonitors()->byJobType(LoadCampaign::class)->get();
-
+            $jobs = $this->jobMonitors()->byJobType(static::JOB_TYPE_DISPATCH_AND_SEND_MESSAGES)->get();
             foreach ($jobs as $job) {
+                // Cancel batch but do not delete job_monitor for the batch
+                // (for reference only, for example: count how many job_monitors (iterations) required to send this campaign...)
                 $job->cancelWithoutDeleteBatch();
             }
 
-            // Campaign loader job
-            $campaignLoader = new LoadCampaign($this);
+            // Clean up DELAY flag
+            $this->setDelayFlag(null);
 
+            $perPage       = 50;
+            $maxPageToLoad = 2;
             if ($this->upload_type == 'file') {
+
+                // Option 1: load multiple Campaign loader jobs
+                // Load max 5 LoadCampaign jobs, each will produce 200 SendMessage jobs
+                // So there will be 200 x 2 = 400 jobs in queue (in case of sending speed limit)
+                // Be careful before increase this value, otherwise, jobs release/retry may prevents
+                //     other campaigns from sending
+                $subscribersQuery = $this->getFileCampaignData();
+
+
+                $campaignLoaders = [];
+                $pageCount       = 0;
+
+                Helper::paginate_query($subscribersQuery, $perPage, 'id', function ($pageNumber, $subscribers) use (&$campaignLoaders, &$pageCount) {
+                    $pageCount         += 1;
+                    $listOfIds         = $subscribers->pluck('id')->toArray();
+                    $campaignLoaders[] = new LoadCampaign($this, $pageNumber, $listOfIds);
+                }, $maxPageToLoad);
+
+
+                if ($pageCount == 0) {
+                    // There is no contact, then simply trigger an empty campaign to have the campaign go through starting, sending... and "done" process
+                    $campaignLoaders[] = new LoadCampaign($this, 0, []);
+                }
+
+
+                $campaignId = $this->uid;
+                $className  = get_called_class(); // Something like App\Model\Campaign (late binding, inherited class name)
+
                 // Dispatch it with a batch monitor
                 $this->dispatchWithBatchMonitor(
-                    $campaignLoader,
-                    function () {
+                    static::JOB_TYPE_DISPATCH_AND_SEND_MESSAGES, // a helpful name for future filtering/querying
+                    $campaignLoaders,
+                    function () use ($campaignId, $className) {
                         // THEN callback of a batch
                         //
                         // Important:
@@ -1067,34 +1133,96 @@
                         // @Update: the above statement is longer true! Cancelling a batch DOES NOT trigger "THEN" callback
                         //
                         // IMPORTANT: refresh() is required!
-                        if ( ! $this->refresh()->isPaused()) {
-                            $count = $this->getFileCampaignData()->count();
+                        $campaign = $className::findByUid($campaignId);
 
-                            if ($count > 0) {
-                                // Run over and over again until there is no subscribers left to send
-                                // Because each LoadCampaign jobs only load a fixed number of subscribers
-                                $this->updateCache();
-                                $this->run();
-                            } else {
-                                $this->setDone();
-                            }
+                        if ($campaign->refresh()->isPaused()) {
+                            // do nothing, as campaign is already PAUSED by user (not by an exception)
+                            // It seems that if a batch is cancelled, it shall not trigger any callback!
+                            $campaign->logger()->warning('Campaign is paused');
+
+                            return false;
                         }
+
+                        $count = $campaign->getFileCampaignData()->count();
+                        if ($count > 0) {
+                            // Run over and over again until there is no subscribers left to send
+                            // Because each LoadCampaign jobs only load a fixed number of subscribers
+                            $campaign->logger()->warning('Load another batch of the remaining ' . $count);
+                            $campaign->run(false); // Campaign is already in 'sending' status, set $check = false to bypass locking
+                        } else {
+                            $campaign->logger()->warning('No contact left, campaign finishes successfully!');
+                            $campaign->setDone();
+
+                            $campaign->debug(function ($info) {
+                                $startAt            = $info['start_at'];
+                                $finishAt           = Carbon::now();
+                                $info['finish_at']  = $finishAt->toString();
+                                $info['total_time'] = $finishAt->diffInSeconds(Carbon::parse($startAt));
+
+                                return $info;
+                            });
+                        }
+
+                        return false;
                     },
-                    function (Batch $batch, Throwable $e) {
+                    function (Batch $batch, Throwable $e) use ($campaignId, $className) {
                         // CATCH callback
-                        $errorMsg = 'Campaign stopped. ' . $e->getMessage() . "\n" . $e->getTraceAsString();
-                        $this->setError($errorMsg);
+                        $campaign = $className::findByUid($campaignId);
+                        $errorMsg = "Campaign stopped. " . $e->getMessage() . "\n" . $e->getTraceAsString();
+                        $campaign->logger()->info($errorMsg);
+                        $campaign->setError($errorMsg);
                     },
-                    function () {
-                        $this->updateCache();
+                    function () use ($campaignId, $className) {
+                        // FINALLY callback
+                        $campaign = $className::findByUid($campaignId);
+                        $campaign->logger()->info('Finally callback of batch! Updating cache');
+                        $campaign->updateCache();
                     }
                 );
             } else {
 
+                // Option 1: load multiple Campaign loader jobs
+                // Load max 5 LoadCampaign jobs, each will produce 200 SendMessage jobs
+                // So there will be 200 x 2 = 400 jobs in queue (in case of sending speed limit)
+                // Be careful before increase this value, otherwise, jobs release/retry may prevents
+                //     other campaigns from sending
+                $subscribersQuery = $this->subscribersToSend();
+
+                $count = $subscribersQuery->count();
+
+                if ($count == 0) {
+                    $this->setDone();
+                    $this->logger()->warning('No contact left, campaign finishes successfully!');
+                    $this->updateCache();
+
+                    return;
+                }
+
+
+                $campaignLoaders = [];
+                $pageCount       = 0;
+
+                Helper::paginate_query($subscribersQuery, $perPage, 'contacts.id', function ($pageNumber, $subscribers) use (&$campaignLoaders, &$pageCount) {
+                    $pageCount         += 1;
+                    $listOfIds         = $subscribers->pluck('contacts.id')->toArray();
+                    $campaignLoaders[] = new LoadCampaign($this, $pageNumber, $listOfIds);
+                }, $maxPageToLoad);
+
+
+                if ($pageCount == 0) {
+                    // There is no contact, then simply trigger an empty campaign to have the campaign go through starting, sending... and "done" process
+                    $campaignLoaders[] = new LoadCampaign($this, 0, []);
+                }
+
+
+                $campaignId = $this->uid;
+                $className  = get_called_class(); // Something like App\Model\Campaign (late binding, inherited class name)
+
                 // Dispatch it with a batch monitor
                 $this->dispatchWithBatchMonitor(
-                    $campaignLoader,
-                    function () {
+                    static::JOB_TYPE_DISPATCH_AND_SEND_MESSAGES, // a helpful name for future filtering/querying
+                    $campaignLoaders,
+                    function () use ($campaignId, $className) {
                         // THEN callback of a batch
                         //
                         // Important:
@@ -1103,61 +1231,54 @@
                         // @Update: the above statement is longer true! Cancelling a batch DOES NOT trigger "THEN" callback
                         //
                         // IMPORTANT: refresh() is required!
-                        if ( ! $this->refresh()->isPaused()) {
-                            $count = $this->getPendingContacts()->count();
+                        $campaign = $className::findByUid($campaignId);
 
-                            if ($count > 0) {
-                                // Run over and over again until there is no subscribers left to send
-                                // Because each LoadCampaign jobs only load a fixed number of subscribers
-                                $this->updateCache();
-                                $this->run();
-                            } else {
-                                $this->setDone();
-                            }
+                        if ($campaign->refresh()->isPaused()) {
+                            // do nothing, as campaign is already PAUSED by user (not by an exception)
+                            // It seems that if a batch is cancelled, it shall not trigger any callback!
+                            $campaign->logger()->warning('Campaign is paused');
+
+                            return false;
                         }
+
+                        $count = $campaign->subscribersToSend()->count();
+                        if ($count > 0) {
+                            // Run over and over again until there is no subscribers left to send
+                            // Because each LoadCampaign jobs only load a fixed number of subscribers
+                            $campaign->logger()->warning('Load another batch of the remaining ' . $count);
+                            $campaign->run(false); // Campaign is already in 'sending' status, set $check = false to bypass locking
+                        } else {
+                            $campaign->logger()->warning('No contact left, campaign finishes successfully!');
+                            $campaign->setDone();
+
+                            $campaign->debug(function ($info) {
+                                $startAt            = $info['start_at'];
+                                $finishAt           = Carbon::now();
+                                $info['finish_at']  = $finishAt->toString();
+                                $info['total_time'] = $finishAt->diffInSeconds(Carbon::parse($startAt));
+
+                                return $info;
+                            });
+                        }
+
+                        return false;
                     },
-                    function (Batch $batch, Throwable $e) {
+                    function (Batch $batch, Throwable $e) use ($campaignId, $className) {
                         // CATCH callback
-                        $errorMsg = 'Campaign stopped. ' . $e->getMessage() . "\n" . $e->getTraceAsString();
-                        $this->setError($errorMsg);
+                        $campaign = $className::findByUid($campaignId);
+                        $errorMsg = "Campaign stopped. " . $e->getMessage() . "\n" . $e->getTraceAsString();
+                        $campaign->logger()->info($errorMsg);
+                        $campaign->setError($errorMsg);
                     },
-                    function () {
-                        $this->updateCache();
+                    function () use ($campaignId, $className) {
+                        // FINALLY callback
+                        $campaign = $className::findByUid($campaignId);
+                        $campaign->logger()->info('Finally callback of batch! Updating cache');
+                        $campaign->updateCache();
                     }
                 );
             }
 
-            // SET QUEUED
-            $this->setQueued();
-
-            /**** MORE NOTES ****/
-            //
-            // Important: in case one of the batch's jobs hits an error
-            // the batch is automatically set to cancelled and, therefore, all remaining jobs will just finish (return)
-            // resulting in the "finally" event to be triggered
-            // So, do not update status here, otherwise it will overwrite any status logged by "catch" event
-            // Notice that: if a batch fails (automatically canceled due to one failed job)
-            // then, after all jobs finishes (return), [failed job] = [pending job] = 1
-            // +------------+--------------+-------------+---------------------------------------------------------------------------------+-------------+
-            // | total_jobs | pending_jobs | failed_jobs | failed_job_ids                                                                  | finished_at |
-            // +------------+--------------+-------------+---------------------------------------------------------------------------------+-------------+
-            // |          7 |            0 |           0 | []                                                                              |  1624848887 | success
-            // |          7 |            1 |           1 | ["302130fd-ba78-4a37-8a3b-2304cc3f3455"]                                        |  1624849156 | failed
-            // |          7 |            2 |           2 | ["6a17f9bf-96d4-48e5-86a0-73e7bac07e74","7e1b3b3d-a5f4-45b4-be1e-ba5f1cc2e3f3"] |  1624849222 | (*)
-            // |          7 |            3 |           2 | ["6a17f9bf-96d4-48e5-86a0-73e7bac07e74","7e1b3b3d-a5f4-45b4-be1e-ba5f1cc2e3f3"] |  1624849222 | (**)
-            // |          7 |            2 |           0 | []                                                                              |        NULL | (***)
-            // +------------+--------------+-------------+---------------------------------------------------------------------------------+-------------+
-            //
-            // (*) There is no batch cancellation check in every job
-            // as a result, remaining jobs still execute even after the batch is automatically cancelled (due to one failed job)
-            // resulting in 2 (or more) failed / pending jobs
-            //
-            // (**) 2 jobs already failed, there is 1 remaining job to finish (so 3 pending jobs)
-            // That is, pending_jobs = failed jobs + remaining jobs
-            //
-            // (***) If certain jobs are deleted from queue or terminated during action (without failing or finishing)
-            // Then the campaign batch does not reach "then" status
-            // Then proceed with pause and send again
         }
 
         /**
@@ -1168,7 +1289,7 @@
             Tool::resetMaxExecutionTime();
 
             if ( ! is_null($loadLimit)) {
-                $subscribers = $this->getPendingContacts()->limit($loadLimit)->get();
+                $subscribers = $this->subscribersToSend()->limit($loadLimit)->get();
 
                 foreach ($subscribers as $subscriber) {
                     $this->processSubscriber($subscriber, $callback);
@@ -1177,7 +1298,7 @@
                 return; // Important
             }
 
-            $query = $this->getPendingContacts();
+            $query = $this->subscribersToSend();
 
             Helper::cursorIterate($query, 'contacts.id', 100, function ($subscribers) use ($callback) {
                 foreach ($subscribers as $subscriber) {
@@ -1186,46 +1307,75 @@
             });
         }
 
-        /**
-         * @throws NumberParseException
-         */
         private function processSubscriber($subscriber, $callback): void
         {
-            $phoneUtil         = PhoneNumberUtil::getInstance();
-            $phoneNumberObject = $phoneUtil->parse('+' . $subscriber->phone);
-            $countryCode       = $phoneNumberObject->getCountryCode();
-            $isoCode           = $phoneUtil->getRegionCodeForNumber($phoneNumberObject);
+            try {
+                $phoneUtil         = PhoneNumberUtil::getInstance();
+                $phoneNumberObject = $phoneUtil->parse('+' . $subscriber->phone);
+                $countryCode       = $phoneNumberObject->getCountryCode();
+                $isoCode           = $phoneUtil->getRegionCodeForNumber($phoneNumberObject);
 
-            if ( ! empty($countryCode) && ! empty($isoCode)) {
+                if ( ! empty($countryCode) && ! empty($isoCode)) {
 
-                $coverage = CustomerBasedPricingPlan::where('user_id', $this->user->id)
-                    ->whereHas('country', function ($query) use ($countryCode, $isoCode) {
-                        $query->where('country_code', $countryCode)
-                            ->where('iso_code', $isoCode)
-                            ->where('status', 1);
-                    })
-                    ->with('sendingServer')
-                    ->first();
-
-                if ( ! $coverage) {
-                    $coverage = PlansCoverageCountries::where(function ($query) use ($countryCode, $isoCode) {
-                        $query->whereHas('country', function ($query) use ($countryCode, $isoCode) {
+                    $coverage = CustomerBasedPricingPlan::where('user_id', $this->user->id)
+                        ->whereHas('country', function ($query) use ($countryCode, $isoCode) {
                             $query->where('country_code', $countryCode)
                                 ->where('iso_code', $isoCode)
                                 ->where('status', 1);
-                        })->where('plan_id', $this->user->customer->activeSubscription()->plan_id);
-                    })
+                        })
                         ->with('sendingServer')
                         ->first();
-                }
-                if ($coverage) {
-                    $priceOption = json_decode($coverage->options, true);
 
-                    $sending_server = isset($this->sending_server_id) ? $this->sendingServer : $coverage->sendingServer;
+                    if ( ! $coverage) {
+                        $coverage = PlansCoverageCountries::where(function ($query) use ($countryCode, $isoCode) {
+                            $query->whereHas('country', function ($query) use ($countryCode, $isoCode) {
+                                $query->where('country_code', $countryCode)
+                                    ->where('iso_code', $isoCode)
+                                    ->where('status', 1);
+                            })->where('plan_id', $this->user->customer->activeSubscription()->plan_id);
+                        })
+                            ->with('sendingServer')
+                            ->first();
+                    }
+                    if ($coverage) {
+                        $sending_server = isset($this->sending_server_id) ? $this->sendingServer : $coverage->sendingServer;
+                        $priceOption    = json_decode($coverage->options, true);
 
-                    $callback($this, $subscriber, $sending_server, $priceOption);
+                        $callback($this, $subscriber, $sending_server, $priceOption);
+                    }
+                } else {
+
+                    $params = [
+                        'customer_id'       => $this->user->id,
+                        'sending_server_id' => 1,
+                        'campaign_id'       => $this->id,
+                        'contact_id'        => $subscriber->id,
+                        'contact_group_id'  => $subscriber->group_id,
+                        'status'            => 'Invalid phone number',
+                        'sms_count'         => 1,
+                        'cost'              => 0,
+                    ];
+
+                    TrackingLog::create($params);
+
+                    $reportsData = [
+                        'user_id'           => $this->user->id,
+                        'to'                => $subscriber->phone,
+                        'message'           => $this->message,
+                        'sms_type'          => $this->sms_type,
+                        'status'            => 'Invalid phone number',
+                        'customer_status'   => 'Invalid phone number',
+                        'sms_count'         => 1,
+                        'cost'              => 0,
+                        'sender_id'         => $this->pickSenderId(),
+                        'sending_server_id' => null,
+                        'campaign_id'       => $this->id,
+                        'direction'         => Reports::DIRECTION_OUTGOING,
+                    ];
+
+                    Reports::create($reportsData);
                 }
-            } else {
+            } catch (NumberParseException $e) {
 
                 $params = [
                     'customer_id'       => $this->user->id,
@@ -1233,7 +1383,7 @@
                     'campaign_id'       => $this->id,
                     'contact_id'        => $subscriber->id,
                     'contact_group_id'  => $subscriber->group_id,
-                    'status'            => 'Invalid phone number',
+                    'status'            => $e->getMessage(),
                     'sms_count'         => 1,
                     'cost'              => 0,
                 ];
@@ -1245,14 +1395,14 @@
                     'to'                => $subscriber->phone,
                     'message'           => $this->message,
                     'sms_type'          => $this->sms_type,
-                    'status'            => 'Invalid phone number',
+                    'status'            => $e->getMessage(),
                     'customer_status'   => 'Invalid phone number',
                     'sms_count'         => 1,
                     'cost'              => 0,
                     'sender_id'         => $this->pickSenderId(),
                     'sending_server_id' => null,
                     'campaign_id'       => $this->id,
-                    'send_by'           => 'from',
+                    'direction'         => Reports::DIRECTION_OUTGOING,
                 ];
 
                 Reports::create($reportsData);
@@ -1293,29 +1443,45 @@
             return $this->status == self::STATUS_DONE;
         }
 
-        public function execute()
+        /**
+         * @throws Throwable
+         */
+        public function execute($force = false)
         {
-            $now = Carbon::now();
+            DB::transaction(/**
+             * @throws Exception
+             */ function () use ($force) {
+                $now = Carbon::now();
 
-            if ( ! is_null($this->run_at) && $this->run_at->gte($now)) {
-                return;
-            }
+                if ( ! is_null($this->run_at) && $this->run_at->gte($now)) {
+                    $scheduledAt = $this->run_at->timezone($this->user->timezone);
+                    $this->logger()->warning(sprintf('Campaign is scheduled at %s (%s)', $scheduledAt->format('Y-m-d H:m'), $scheduledAt->diffForHumans()));
 
-            // Delete previous campaigns jobs
-            $this->cancelAndDeleteJobs(RunCampaign::class);
+                    return;
+                }
 
-            // Schedule Job initialize
-            $job = (new RunCampaign($this));
+                if ($this->isSending() || $this->isQueued()) {
+                    if ( ! $force) {
+                        throw new Exception('Cannot execute: campaign is already in "sending" or "queued" status');
+                    } else {
+                        $this->logger()->warning('Force running campaign');
+                    }
+                }
 
-            // Dispatch using the method provided by TrackJobs
-            // to also generate job-monitor record
-            $this->dispatchWithMonitor($job);
+                // Delete previous RunCampaign job monitors (keep job batches, just cancel them so that the child jobs will perish)
+                $this->cancelAndDeleteJobs(static::JOB_TYPE_RUN_CAMPAIGN);
+                $this->cancelAndDeleteJobs(static::JOB_TYPE_DISPATCH_AND_SEND_MESSAGES);
 
-            // After this job is dispatched successfully, set status to "queuing"
-            // Notice the different between the two statuses
-            // + Queuing: waiting until campaign is ready to run
-            // + Queued: ready to run
-            $this->setQueuing();
+                // Schedule Job initialize
+                $job = (new RunCampaign($this));
+
+                // Dispatch using the method provided by TrackJobs
+                // to also generate job-monitor record
+                $this->dispatchWithMonitor($job, static::JOB_TYPE_RUN_CAMPAIGN);
+
+                // After this job is dispatched successfully, set status to "queued"
+                $this->setQueued();
+            });
         }
 
         public function setDone()
@@ -1333,24 +1499,22 @@
             return $this;
         }
 
+        /**
+         * @throws Throwable
+         */
         public function resume()
         {
             $this->execute();
         }
 
-        /**
-         * Start the campaign. Called by daemon job
-         *
-         * @throws NumberParseException
-         * @throws Exception
-         */
+
         public function loadDeliveryJobs(Closure $callback, int $loadLimit = null)
         {
 
             Tool::resetMaxExecutionTime();
 
             if (is_null($loadLimit)) {
-                $query = $this->getPendingContacts();
+                $query = $this->subscribersToSend();
 
                 Helper::cursorIterate($query, 'contacts.id', 100, function ($subscribers) use ($callback) {
                     foreach ($subscribers as $subscriber) {
@@ -1358,82 +1522,115 @@
                     }
                 });
             } else {
-                $subscribers    = $this->getPendingContacts()->limit($loadLimit)->get();
+                $subscribers    = $this->subscribersToSend()->limit($loadLimit)->get();
                 $sending_server = isset($this->sending_server_id) ? $this->sendingServer : null;
 
                 foreach ($subscribers as $subscriber) {
 
-                    $phoneUtil         = PhoneNumberUtil::getInstance();
-                    $phoneNumberObject = $phoneUtil->parse('+' . $subscriber->phone);
-                    $countryCode       = $phoneNumberObject->getCountryCode();
-                    $isoCode           = $phoneUtil->getRegionCodeForNumber($phoneNumberObject);
+                    try {
+                        $phoneUtil         = PhoneNumberUtil::getInstance();
+                        $phoneNumberObject = $phoneUtil->parse('+' . $subscriber->phone);
+                        $countryCode       = $phoneNumberObject->getCountryCode();
+                        $isoCode           = $phoneUtil->getRegionCodeForNumber($phoneNumberObject);
 
-                    if ( ! empty($isoCode) && ! empty($countryCode)) {
+                        if ( ! empty($isoCode) && ! empty($countryCode)) {
 
-                        $coverage = CustomerBasedPricingPlan::where('user_id', $this->user->id)
-                            ->whereHas('country', function ($query) use ($countryCode, $isoCode) {
-                                $query->where('country_code', $countryCode)
-                                    ->where('iso_code', $isoCode)
-                                    ->where('status', 1);
-                            })
-                            ->with('sendingServer')
-                            ->first();
-
-                        if ( ! $coverage) {
-                            $coverage = PlansCoverageCountries::where(function ($query) use ($countryCode, $isoCode) {
-                                $query->whereHas('country', function ($query) use ($countryCode, $isoCode) {
+                            $coverage = CustomerBasedPricingPlan::where('user_id', $this->user->id)
+                                ->whereHas('country', function ($query) use ($countryCode, $isoCode) {
                                     $query->where('country_code', $countryCode)
                                         ->where('iso_code', $isoCode)
                                         ->where('status', 1);
-                                })->where('plan_id', $this->user->customer->activeSubscription()->plan_id);
-                            })
+                                })
                                 ->with('sendingServer')
                                 ->first();
-                        }
 
-
-                        if ($coverage) {
-                            $priceOption = json_decode($coverage->options, true);
-                            if ($sending_server == null) {
-
-                                $sms_type = $this->sms_type;
-
-                                // Define a map of $sms_type to sending server relationships
-                                $smsTypeToServerMap = [
-                                    'unicode'  => 'plain',
-                                    'voice'    => 'voiceSendingServer',
-                                    'mms'      => 'mmsSendingServer',
-                                    'whatsapp' => 'whatsappSendingServer',
-                                    'viber'    => 'viberSendingServer',
-                                    'otp'      => 'otpSendingServer',
-                                ];
-
-                                // Set a default sending server in case the $sms_type is not found in the map
-                                $defaultServer = 'sendingServer';
-                                $db_sms_type   = $sms_type == 'unicode' ? 'plain' : $sms_type;
-
-                                // Use the map to get the sending server or fallback to the default
-                                $serverKey      = $smsTypeToServerMap[$db_sms_type] ?? $defaultServer;
-                                $sending_server = $coverage->{$serverKey};
+                            if ( ! $coverage) {
+                                $coverage = PlansCoverageCountries::where(function ($query) use ($countryCode, $isoCode) {
+                                    $query->whereHas('country', function ($query) use ($countryCode, $isoCode) {
+                                        $query->where('country_code', $countryCode)
+                                            ->where('iso_code', $isoCode)
+                                            ->where('status', 1);
+                                    })->where('plan_id', $this->user->customer->activeSubscription()->plan_id);
+                                })
+                                    ->with('sendingServer')
+                                    ->first();
                             }
 
-                            if ($sending_server) {
-                                $job = new SendMessage($this, $subscriber, $sending_server, $priceOption);
 
-                                $stopOnError = $this->stopOnError();
-                                $job->setStopOnError($stopOnError);
-                                $callback($job);
+                            if ($coverage) {
+
+                                if ($sending_server == null) {
+
+                                    $sms_type = $this->sms_type;
+
+                                    // Define a map of $sms_type to sending server relationships
+                                    $smsTypeToServerMap = [
+                                        'unicode'  => 'plain',
+                                        'voice'    => 'voiceSendingServer',
+                                        'mms'      => 'mmsSendingServer',
+                                        'whatsapp' => 'whatsappSendingServer',
+                                        'viber'    => 'viberSendingServer',
+                                        'otp'      => 'otpSendingServer',
+                                    ];
+
+                                    // Set a default sending server in case the $sms_type is not found in the map
+                                    $defaultServer = 'sendingServer';
+                                    $db_sms_type   = $sms_type == 'unicode' ? 'plain' : $sms_type;
+
+                                    // Use the map to get the sending server or fallback to the default
+                                    $serverKey      = $smsTypeToServerMap[$db_sms_type] ?? $defaultServer;
+                                    $sending_server = $coverage->{$serverKey};
+                                }
+
+                                if ($sending_server) {
+                                    $priceOption = json_decode($coverage->options, true);
+                                    $job         = new SendMessage($this, $subscriber, $sending_server, $priceOption);
+
+                                    $stopOnError = $this->stopOnError();
+                                    $job->setStopOnError($stopOnError);
+                                    $callback($job);
+                                }
                             }
-                        }
-                    } else {
+                        } else {
 
+                            $params = [
+                                'customer_id'       => $this->user->id,
+                                'sending_server_id' => null,
+                                'campaign_id'       => $this->id,
+                                'contact_id'        => $subscriber->id,
+                                'contact_group_id'  => $subscriber->group_id,
+                                'status'            => 'Invalid phone number',
+                                'sms_count'         => 1,
+                                'cost'              => 0,
+                            ];
+
+                            TrackingLog::create($params);
+
+                            $reportsData = [
+                                'user_id'           => $this->user->id,
+                                'to'                => $subscriber->phone,
+                                'message'           => $this->message,
+                                'sms_type'          => $this->sms_type,
+                                'status'            => 'Invalid phone number',
+                                'customer_status'   => 'Invalid phone number',
+                                'sms_count'         => 1,
+                                'cost'              => 0,
+                                'sender_id'         => $this->pickSenderId(),
+                                'sending_server_id' => null,
+                                'campaign_id'       => $this->id,
+                                'direction'         => Reports::DIRECTION_OUTGOING,
+                            ];
+
+                            Reports::create($reportsData);
+                        }
+                    } catch (NumberParseException|Exception $e) {
                         $params = [
                             'customer_id'       => $this->user->id,
                             'sending_server_id' => null,
                             'campaign_id'       => $this->id,
                             'contact_id'        => $subscriber->id,
                             'contact_group_id'  => $subscriber->group_id,
-                            'status'            => 'Invalid phone number',
+                            'status'            => $e->getMessage(),
                             'sms_count'         => 1,
                             'cost'              => 0,
                         ];
@@ -1445,14 +1642,14 @@
                             'to'                => $subscriber->phone,
                             'message'           => $this->message,
                             'sms_type'          => $this->sms_type,
-                            'status'            => 'Invalid phone number',
+                            'status'            => $e->getMessage(),
                             'customer_status'   => 'Invalid phone number',
                             'sms_count'         => 1,
                             'cost'              => 0,
                             'sender_id'         => $this->pickSenderId(),
                             'sending_server_id' => null,
                             'campaign_id'       => $this->id,
-                            'send_by'           => 'from',
+                            'direction'         => Reports::DIRECTION_OUTGOING,
                         ];
 
                         Reports::create($reportsData);
@@ -1467,28 +1664,28 @@
             return FileCampaignData::where('campaign_id', $this->id);
         }
 
-        /**
-         * Start the campaign. Called by daemon job
-         *
-         * @throws NumberParseException
-         * @throws Exception
-         */
-        public function loadBulkDeliveryJobs(Closure $callback, int $loadLimit = null)
-        {
-
-            Tool::resetMaxExecutionTime();
-
-            $subscribers = $this->getFileCampaignData()->limit($loadLimit)->get();
-
-            foreach ($subscribers as $subscriber) {
-                $job = new SendFileMessage($this, $subscriber);
-
-                $stopOnError = $this->stopOnError();
-                // $stopOnError = Setting::isYes('campaign.stop_on_error'); // true or false
-                $job->setStopOnError($stopOnError);
-                $callback($job);
-            }
-        }
+//        /**
+//         * Start the campaign. Called by daemon job
+//         *
+//         * @throws NumberParseException
+//         * @throws Exception
+//         */
+////        public function loadBulkDeliveryJobsIds(Closure $callback, int $loadLimit = null)
+////        {
+////
+////            Tool::resetMaxExecutionTime();
+////
+////            $subscribers = $this->getFileCampaignData()->limit($loadLimit)->get();
+////
+////            foreach ($subscribers as $subscriber) {
+////                $job = new SendFileMessage($this, $subscriber);
+////
+////                $stopOnError = $this->stopOnError();
+////                // $stopOnError = Setting::isYes('campaign.stop_on_error'); // true or false
+////                $job->setStopOnError($stopOnError);
+////                $callback($job);
+////            }
+////        }
 
         public function setScheduled()
         {
@@ -1515,7 +1712,7 @@
         }
 
         /**
-         * @throws Exception
+         * @throws Exception|Throwable
          */
         public static function checkAndExecuteScheduledCampaigns()
         {
@@ -1559,6 +1756,323 @@
             }
 
             return $returnValue;
+        }
+
+
+        private function getDebugCacheKey()
+        {
+            return 'debug-campaign-' . $this->uid;
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function debug(Closure $callback = null)
+        {
+            $lockKey = "lock-for-debug-campaign-{$this->uid}";
+            $key     = $this->getDebugCacheKey();
+            // Read only
+            if (is_null($callback)) {
+                return Cache::get($key);
+            }
+
+            // Do not use Cache::lock()->block($wait) here which is not suitable for multi process with very high traffic
+            // As it do not retry fast enough if a lock cannot be get. i.e. it waits for another second to try for example
+            // Use Lockable instead which retries almost immediately with "while (true)"
+            $result = null;
+            Helper::with_cache_lock($lockKey, function () use (&$result, $callback, $key) {
+                $info = Cache::get($key, [
+                    'start_at'                       => null,
+                    'last_activity_at'               => Carbon::now()->toString(),
+                    'finish_at'                      => null,
+                    'total_time'                     => null,
+                    'last_message_sent_at'           => null,
+                    'messages_sent_per_second'       => null,
+                    'send_message_count'             => 0,
+                    'send_message_total_time'        => 0,
+                    'send_message_prepare_avg_time'  => null,
+                    'send_message_lock_avg_time'     => null,
+                    'send_message_delivery_avg_time' => null,
+                    'send_message_avg_time'          => null,
+                    'send_message_min_time'          => null,
+                    'send_message_max_time'          => null,
+                    'delay_note'                     => null,
+                ]);
+
+                // update and return debug info
+                $result = $callback($info);
+
+                // Update cache, in case of Redis
+                // Redis::multi()->set($key, json_encode($result))->get($key)->exec();
+                Cache::put($key, $result);
+            }, 10);
+
+            return $result; // return the get value (second element in result)
+        }
+
+
+        public function getDelayFlagKey()
+        {
+            return "campaign-delay-flag-{$this->uid}";
+        }
+
+        public function checkDelayFlag()
+        {
+            return Cache::get($this->getDelayFlagKey()) ?? false;
+        }
+
+        public function setDelayFlag($value)
+        {
+            if (is_null($value)) {
+                Cache::forget($this->getDelayFlagKey());
+            } else {
+                Cache::put($this->getDelayFlagKey(), $value);
+            }
+        }
+
+
+        /**
+         * @throws Exception
+         */
+        public function logger()
+        {
+            if ( ! is_null($this->logger)) {
+                return $this->logger;
+            }
+
+            $formatter = new LineFormatter("[%datetime%] %channel%.%level_name%: %message%\n");
+
+            $logfile = $this->getLogFile();
+            $stream  = new RotatingFileHandler($logfile, 0, config('custom.log_level'));
+            $stream->setFormatter($formatter);
+
+            $pid    = getmypid();
+            $logger = new Logger($pid);
+            $logger->pushHandler($stream);
+            $this->logger = $logger;
+
+            return $this->logger;
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function loadDeliveryJobsByIds(Closure $callback, int $page, array $listOfIds)
+        {
+
+            // Query subscribers
+            $subscribers = $this->subscribersToSend()->whereIn('contacts.id', $listOfIds)->get();
+
+            if (sizeof($subscribers) == 0) {
+                $this->logger()->info("Page {$page}, no contacts in this page");
+            } else {
+                $this->logger()->info("Page {$page}, from guy {$subscribers[0]->id} to {$subscribers[sizeof($subscribers) - 1]->id}");
+            }
+
+            $sending_server = isset($this->sending_server_id) ? $this->sendingServer : null;
+
+            foreach ($subscribers as $subscriber) {
+
+                try {
+                    $phoneUtil         = PhoneNumberUtil::getInstance();
+                    $phoneNumberObject = $phoneUtil->parse('+' . $subscriber->phone);
+                    $countryCode       = $phoneNumberObject->getCountryCode();
+                    $isoCode           = $phoneUtil->getRegionCodeForNumber($phoneNumberObject);
+
+                    if ( ! empty($isoCode) && ! empty($countryCode)) {
+
+                        $coverage = CustomerBasedPricingPlan::where('user_id', $this->user->id)
+                            ->whereHas('country', function ($query) use ($countryCode, $isoCode) {
+                                $query->where('country_code', $countryCode)
+                                    ->where('iso_code', $isoCode)
+                                    ->where('status', 1);
+                            })
+                            ->with('sendingServer')
+                            ->first();
+
+                        if ( ! $coverage) {
+                            $coverage = PlansCoverageCountries::where(function ($query) use ($countryCode, $isoCode) {
+                                $query->whereHas('country', function ($query) use ($countryCode, $isoCode) {
+                                    $query->where('country_code', $countryCode)
+                                        ->where('iso_code', $isoCode)
+                                        ->where('status', 1);
+                                })->where('plan_id', $this->user->customer->activeSubscription()->plan_id);
+                            })
+                                ->with('sendingServer')
+                                ->first();
+                        }
+
+
+                        if ($coverage) {
+                            if ($sending_server == null) {
+
+                                $sms_type = $this->sms_type;
+
+                                // Define a map of $sms_type to sending server relationships
+                                $smsTypeToServerMap = [
+                                    'unicode'  => 'plain',
+                                    'voice'    => 'voiceSendingServer',
+                                    'mms'      => 'mmsSendingServer',
+                                    'whatsapp' => 'whatsappSendingServer',
+                                    'viber'    => 'viberSendingServer',
+                                    'otp'      => 'otpSendingServer',
+                                ];
+
+                                // Set a default sending server in case the $sms_type is not found in the map
+                                $defaultServer = 'sendingServer';
+                                $db_sms_type   = $sms_type == 'unicode' ? 'plain' : $sms_type;
+
+                                // Use the map to get the sending server or fallback to the default
+                                $serverKey      = $smsTypeToServerMap[$db_sms_type] ?? $defaultServer;
+                                $sending_server = $coverage->{$serverKey};
+                            }
+
+                            if ($sending_server) {
+                                $priceOption = json_decode($coverage->options, true);
+
+                                if (config('app.gateway_wise_billing')) {
+                                    $getCoverage = SendingServerBasedPricingPlans::where('sending_server', $sending_server->id)->where('country_id', $coverage->country_id)->first();
+                                    if ( ! $getCoverage) {
+                                        return response()->json([
+                                            'status'  => 'error',
+                                            'message' => "Permission to send an SMS has not been enabled for the region indicated by the 'To' number: " . $subscriber->phone,
+                                        ]);
+                                    }
+
+                                    $priceOption = json_decode($getCoverage->options, true);
+                                }
+                                $job = new SendMessage($this, $subscriber, $sending_server, $priceOption);
+
+                                $stopOnError = $this->stopOnError();
+                                $job->setStopOnError($stopOnError);
+                                $callback($job);
+                            }
+                        }
+                    } else {
+
+                        $params = [
+                            'customer_id'       => $this->user->id,
+                            'sending_server_id' => null,
+                            'campaign_id'       => $this->id,
+                            'contact_id'        => $subscriber->id,
+                            'contact_group_id'  => $subscriber->group_id,
+                            'status'            => 'Invalid phone number',
+                            'sms_count'         => 1,
+                            'cost'              => 0,
+                        ];
+
+                        TrackingLog::create($params);
+
+                        $reportsData = [
+                            'user_id'           => $this->user->id,
+                            'to'                => $subscriber->phone,
+                            'message'           => $this->message,
+                            'sms_type'          => $this->sms_type,
+                            'status'            => 'Invalid phone number',
+                            'customer_status'   => 'Invalid phone number',
+                            'sms_count'         => 1,
+                            'cost'              => 0,
+                            'sender_id'         => $this->pickSenderId(),
+                            'sending_server_id' => null,
+                            'campaign_id'       => $this->id,
+                            'direction'         => Reports::DIRECTION_OUTGOING,
+                        ];
+
+                        Reports::create($reportsData);
+                    }
+                } catch (NumberParseException|Exception $e) {
+                    $params = [
+                        'customer_id'       => $this->user->id,
+                        'sending_server_id' => null,
+                        'campaign_id'       => $this->id,
+                        'contact_id'        => $subscriber->id,
+                        'contact_group_id'  => $subscriber->group_id,
+                        'status'            => $e->getMessage(),
+                        'sms_count'         => 1,
+                        'cost'              => 0,
+                    ];
+
+                    TrackingLog::create($params);
+
+                    $reportsData = [
+                        'user_id'           => $this->user->id,
+                        'to'                => $subscriber->phone,
+                        'message'           => $this->message,
+                        'sms_type'          => $this->sms_type,
+                        'status'            => $e->getMessage(),
+                        'customer_status'   => 'Invalid phone number',
+                        'sms_count'         => 1,
+                        'cost'              => 0,
+                        'sender_id'         => $this->pickSenderId(),
+                        'sending_server_id' => null,
+                        'campaign_id'       => $this->id,
+                        'direction'         => Reports::DIRECTION_OUTGOING,
+                    ];
+
+                    Reports::create($reportsData);
+                }
+
+            }
+
+            // Important
+            return 0;
+        }
+
+
+        public function cleanupDebug()
+        {
+            $key = $this->getDebugCacheKey();
+            Cache::forget($key);
+        }
+
+
+        /**
+         * @throws Exception
+         */
+        public function getLogFile()
+        {
+            return storage_path(Helper::join_paths('logs', php_sapi_name(), '/campaign-' . $this->uid . '.log'));
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function withLock(Closure $task)
+        {
+            $key = "lock-campaign-{$this->uid}";
+            Helper::with_cache_lock($key, function () use ($task) {
+                $task();
+            });
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function loadBulkDeliveryJobsByIds(Closure $callback, int $page, array $listOfIds)
+        {
+
+            // Query subscribers
+            $subscribers = $this->getFileCampaignData()->whereIn('id', $listOfIds)->get();
+
+            if (sizeof($subscribers) == 0) {
+                $this->logger()->info("Page {$page}, no contacts in this page");
+            } else {
+                $this->logger()->info("Page {$page}, from guy {$subscribers[0]->id} to {$subscribers[sizeof($subscribers) - 1]->id}");
+            }
+
+
+            foreach ($subscribers as $subscriber) {
+                $job = new SendFileMessage($this, $subscriber);
+
+                $stopOnError = $this->stopOnError();
+                // $stopOnError = Setting::isYes('campaign.stop_on_error'); // true or false
+                $job->setStopOnError($stopOnError);
+                $callback($job);
+
+            }
+
+            // Important
+            return 0;
         }
 
     }

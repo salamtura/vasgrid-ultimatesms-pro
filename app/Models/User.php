@@ -2,17 +2,29 @@
 
     namespace App\Models;
 
+    use App\Exceptions\GeneralException;
+    use App\Helpers\Helper;
+    use App\Jobs\ImportCustomers;
+    use App\Library\StringHelper;
+    use App\Library\Traits\TrackJobs;
     use Exception;
     use Illuminate\Contracts\Auth\MustVerifyEmail;
     use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     use Illuminate\Database\Eloquent\Relations\HasOne;
     use Illuminate\Foundation\Auth\User as Authenticatable;
+    use Illuminate\Http\UploadedFile;
     use Illuminate\Notifications\Notifiable;
     use Illuminate\Support\Carbon;
     use Illuminate\Support\Collection;
+    use Illuminate\Support\Facades\DB;
+    use Illuminate\Support\Facades\File;
     use Illuminate\Support\Facades\Gate;
+    use Illuminate\Support\Facades\Hash;
     use Intervention\Image\Facades\Image;
     use Laravel\Sanctum\HasApiTokens;
+    use League\Csv\Reader;
+    use Str;
+    use Throwable;
 
     /**
      * @method static where(string $string, bool $true)
@@ -33,7 +45,11 @@
      */
     class User extends Authenticatable implements MustVerifyEmail
     {
-        use HasApiTokens, Notifiable;
+        use HasApiTokens, Notifiable, TrackJobs;
+
+
+        public const IMPORT_TEMP_DIR = 'app/tmp/import/';
+        public const EXPORT_TEMP_DIR = 'app/tmp/export/';
 
         /**
          * The attributes that are mass assignable.
@@ -62,6 +78,10 @@
             'email_verified_at',
             'two_factor_backup_code',
             'api_sending_server',
+            'webhook_url',
+            'dlt_entity_id',
+            'dlt_telemarketer_id',
+            'partner_id',
         ];
 
         /**
@@ -72,6 +92,7 @@
         protected $hidden = [
             'password',
             'remember_token',
+            'invitation_token',
         ];
 
         /**
@@ -321,7 +342,7 @@
         {
             // IMPORTANT: datetime string must NOT contain timezone information
             try {
-                $dt = \Carbon\Carbon::parse($datetime, $this->timezone);
+                $dt = Carbon::parse($datetime, $this->timezone);
                 $dt = $dt->timezone($this->timezone);
             } catch (Exception $ex) {
                 if ($fallback) {
@@ -352,6 +373,334 @@
             return $this->belongsToMany(Announcements::class)
                 ->withPivot('read_at')
                 ->withTimestamps();
+        }
+
+        public function parent()
+        {
+            return $this->belongsTo(User::class, 'parent_id');
+        }
+
+
+        public function importJobs()
+        {
+            return $this->jobMonitors()->orderBy('job_monitors.id', 'DESC')
+                ->whereIn('job_type', [ImportCustomers::class]);
+        }
+
+
+        /**
+         * @throws Exception
+         */
+        public function uploadCsv(UploadedFile $httpFile)
+        {
+            $filename = "import-customers-" . uniqid() . ".csv";
+
+            // store it to storage/
+            $httpFile->move($this->getImportFilePath(), $filename);
+
+            $filepath = $this->getImportFilePath($filename);
+
+            // Make sure file is accessible
+            chmod($filepath, 0775);
+
+            return $filepath;
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function getImportFilePath($filename = null)
+        {
+            return $this->getImportTempDir($filename);
+        }
+
+
+        /**
+         * @throws Exception
+         */
+        public function getImportTempDir($file = null)
+        {
+            $base = storage_path(self::IMPORT_TEMP_DIR);
+            if ( ! File::exists($base)) {
+                File::makeDirectory($base, 0777, true, true);
+            }
+
+            return Helper::join_paths($base, $file);
+        }
+
+
+        /**
+         * Read a CSV file, returning the meta information.
+         *
+         * @param string $file file path
+         *
+         * @return array [$headers, $availableFields, $total, $results]
+         * @throws Exception
+         */
+        public function readCsv(string $file)
+        {
+            try {
+                // Fix the problem with MAC OS's line endings
+                if ( ! ini_get('auto_detect_line_endings')) {
+                    ini_set('auto_detect_line_endings', '1');
+                }
+
+                // return false or an encoding name
+                $encoding = StringHelper::detectEncoding($file);
+
+                if ( ! $encoding) {
+                    // Cannot detect file's encoding
+                } else if ($encoding != 'UTF-8') {
+                    // Convert from {$encoding} to UTF-8";
+                    StringHelper::toUTF8($file, $encoding);
+                } else {
+                    // File encoding is UTF-8
+                    StringHelper::checkAndRemoveUTF8BOM($file);
+                }
+
+                // Run this method anyway
+                // to make sure mb_convert_encoding($content, 'UTF-8', 'UTF-8') is always called
+                // which helps resolve the issue of
+                //     "Error executing job. SQLSTATE[HY000]: General error: 1366 Incorrect string value: '\x83??s k...' for column 'company' at row 2562 (SQL: insert into `dlk__tmp_subscribers..."
+                StringHelper::toUTF8($file);
+
+                // Read CSV files
+                $reader = Reader::createFromPath($file);
+                $reader->setHeaderOffset(0);
+                // get the headers, using array_filter to strip empty/null header
+
+
+                $headers = $reader->getHeader();
+
+                // Make sure the headers are present
+                // In case of duplicate column headers, an exception shall be thrown by League
+                foreach ($headers as $index => $header) {
+
+                    if (is_null($header) || empty(trim($header))) {
+                        throw new GeneralException(__('locale.contacts.import_file_header_empty', ['index' => $index]));
+                    }
+                }
+
+                // Remove leading/trailing spaces in headers, keep letter case
+                $headers = array_map(function ($r) {
+                    return trim($r);
+                }, $headers);
+
+                /*
+                $headers = array_filter(array_map(function ($value) {
+                    return strtolower(trim($value));
+                }, $reader->getHeader()));
+
+
+                // custom fields of the list
+                $fields = collect($this->fields)->map(function ($field) {
+                    return strtolower($field->tag);
+                })->toArray();
+
+                // list's fields found in the input CSV
+                $availableFields = array_intersect($headers, $fields);
+
+                // Special fields go here
+                if (!in_array('tags', $availableFields)) {
+                    $availableFields[] = 'tags';
+                }
+                // ==> phone, first_name, last_name, tags
+                */
+
+                // split the entire list into smaller batches
+                $results = $reader->getRecords($headers);
+
+                return [$headers, iterator_count($results), $results];
+            } catch (Exception $ex) {
+                // @todo: translation here
+                // Common errors that will be caught: duplicate column, empty column
+                throw new Exception('Invalid headers. Original error message is: ' . $ex->getMessage());
+            }
+        }
+
+
+        public function generateAutoMapping($headers)
+        {
+            $exactMatching = function ($text1, $text2) {
+                $matchRegx = '/[^a-zA-Z0-9]/';
+                if (strtolower(trim(preg_replace($matchRegx, ' ', $text1))) == strtolower(trim(preg_replace($matchRegx, ' ', $text2)))) {
+                    return true;
+                } else {
+                    return false;
+                }
+            };
+
+            $relativeMatching = function ($text1, $text2) {
+                $minMatchScore = 62.5;
+                similar_text(strtolower(trim($text1)), strtolower(trim($text2)), $percentage);
+
+                return $percentage >= $minMatchScore;
+            };
+
+            $automap = [];
+
+            foreach ($this->getFields() as $field) {
+                // Check for exact matching
+                foreach ($headers as $key => $header) {
+                    if ($exactMatching($field->tag, $header) || $exactMatching($field->label, $header)) {
+                        $automap[$header] = $field->id;
+                        unset($headers[$key]);
+                        break;
+                    }
+                }
+
+                if (in_array($field->id, array_values($automap))) {
+                    continue;
+                }
+
+                // Fall back to relative match
+                foreach ($headers as $key => $header) {
+                    if ($relativeMatching($field->tag, $header) || $exactMatching($field->label, $header)) {
+                        $automap[$header] = $field->id;
+                        unset($headers[$key]);
+                        break;
+                    }
+                }
+            }
+
+            return $automap;
+        }
+
+
+        public function dispatchImportJob($filepath, $map)
+        {
+            $job = new ImportCustomers($this, $filepath, $map);
+
+            return $this->dispatchWithMonitor($job);
+        }
+
+        /**
+         * @throws Throwable
+         */
+        public function import($filePath, $mapArray, $progressCallback = null, $invalidCallback = null)
+        {
+            [$headers, $total, $rows] = $this->readCsv($filePath);
+
+            $processed = 0;
+            $failed    = 0;
+
+            foreach ($rows as $row) {
+                $data = [];
+
+                // Map CSV headers to DB fields
+                foreach ($row as $key => $value) {
+                    if ( ! empty($mapArray[$key])) {
+                        $data[$mapArray[$key]] = trim($value);
+                    }
+                }
+
+                // Basic required field check
+                if (empty($data['email']) || empty($data['first_name']) || empty($data['password']) || empty($data['phone'])) {
+                    $failed++;
+                    if ($invalidCallback) {
+                        $invalidCallback($row, 'Missing required fields.');
+                    }
+                    continue;
+                }
+
+                try {
+                    DB::transaction(function () use ($data) {
+                        $user = User::updateOrCreate(
+                            ['email' => $data['email']],
+                            [
+                                'uid'               => $data['uid'] ?? Str::uuid(),
+                                'first_name'        => $data['first_name'],
+                                'last_name'         => $data['last_name'] ?? '',
+                                'password'          => Hash::make($data['password'] ?? '12345678'),
+                                'status'            => true,
+                                'is_customer'       => true,
+                                'locale'            => $data['locale'] ?? config('app.locale'),
+                                'timezone'          => $data['timezone'] ?? config('app.timezone'),
+                                'email_verified_at' => now(),
+                                'is_admin'          => false,
+                                'active_portal'     => 'customer',
+                            ]
+                        );
+
+                        $customer = Customer::updateOrCreate(
+                            ['user_id' => $user->id],
+                            [
+                                'uid'                => $data['customer_uid'] ?? Str::uuid(),
+                                'company'            => $data['company'] ?? null,
+                                'website'            => $data['website'] ?? null,
+                                'address'            => $data['address'] ?? null,
+                                'city'               => $data['city'] ?? null,
+                                'postcode'           => $data['postcode'] ?? null,
+                                'financial_address'  => $data['address'] ?? null,
+                                'financial_city'     => $data['city'] ?? null,
+                                'financial_postcode' => $data['postcode'] ?? null,
+                                'tax_number'         => $data['tax_number'] ?? null,
+                                'state'              => $data['state'] ?? null,
+                                'country'            => $data['country'] ?? null,
+                                'phone'              => $data['phone'] ?? null,
+                                'permissions'        => Customer::customerPermissions(),
+                                'notifications'      => json_encode([
+                                    'login'        => 'no',
+                                    'sender_id'    => 'yes',
+                                    'keyword'      => 'yes',
+                                    'subscription' => 'yes',
+                                    'promotion'    => 'yes',
+                                    'profile'      => 'yes',
+                                ]),
+                            ]
+                        );
+
+
+                        if ($customer) {
+                            $permissions     = json_decode($user->customer->permissions, true);
+                            $user->api_token = $user->createToken($data['email'], $permissions)->plainTextToken;
+                            $user->save();
+
+                        }
+
+                    });
+
+
+                    $processed++;
+                } catch (Throwable $e) {
+                    $failed++;
+                    if ($invalidCallback) {
+                        $invalidCallback($row, $e->getMessage());
+                    }
+                }
+
+                if ($progressCallback) {
+                    $progressCallback($processed, $total, $failed, 'Importing...');
+                }
+            }
+
+            return compact('processed', 'failed');
+        }
+
+
+        // Strategy pattern here
+        public function getProgress($job)
+        {
+            if ($job->hasBatch()) {
+                $progress               = $job->getJsonData();
+                $progress['status']     = $job->status;
+                $progress['error']      = $job->error;
+                $progress['percentage'] = $job->getBatch()->progress();
+                $progress['total']      = $job->getBatch()->totalJobs;
+                $progress['processed']  = $job->getBatch()->processedJobs();
+                $progress['failed']     = $job->getBatch()->failedJobs;
+            } else {
+                $progress           = $job->getJsonData();
+                $progress['status'] = $job->status;
+                $progress['error']  = $job->error;
+                // The following attributes are already available
+                // $progress['percentage']
+                // $progress['total']
+                // $progress['processed']
+                // $progress['failed']
+            }
+
+            return $progress;
         }
 
     }

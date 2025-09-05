@@ -14,6 +14,9 @@
     use App\Library\MPGS;
     use App\Library\Tool;
     use App\Models\Announcements;
+    use App\Models\AppConfig;
+    use App\Models\Country;
+    use App\Models\Customer;
     use App\Models\CustomerBasedPricingPlan;
     use App\Models\Invoices;
     use App\Models\Language;
@@ -34,6 +37,7 @@
     use Carbon\Carbon;
     use Exception;
     use GuzzleHttp\Exception\GuzzleException;
+    use Illuminate\Auth\Access\AuthorizationException;
     use Illuminate\Contracts\Foundation\Application;
     use Illuminate\Contracts\View\Factory;
     use Illuminate\Contracts\View\View;
@@ -54,10 +58,15 @@
     use net\authorize\api\contract\v1 as AnetAPI;
     use net\authorize\api\controller as AnetController;
     use Paynow\Payments\Paynow;
-    use PayPalCheckoutSdk\Core\PayPalHttpClient;
-    use PayPalCheckoutSdk\Core\ProductionEnvironment;
-    use PayPalCheckoutSdk\Core\SandboxEnvironment;
-    use PayPalCheckoutSdk\Orders\OrdersCaptureRequest;
+    use PaypalServerSdkLib\Authentication\ClientCredentialsAuthCredentialsBuilder;
+    use PaypalServerSdkLib\Environment;
+    use PaypalServerSdkLib\Exceptions\ApiException;
+    use PaypalServerSdkLib\Exceptions\OAuthProviderException;
+    use PaypalServerSdkLib\Logging\LoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\RequestLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\ResponseLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\PaypalServerSdkClientBuilder;
+    use Psr\Log\LogLevel;
     use RuntimeException;
     use Selcom\ApigwClient\Client;
     use SimpleXMLElement;
@@ -181,9 +190,7 @@
             ]);
         }
 
-        /**
-         * switch view
-         */
+
         public function switchView(Request $request): RedirectResponse
         {
             $user = Auth::user();
@@ -206,6 +213,22 @@
 
                     $user->active_portal = 'customer';
                     $user->save();
+
+                    if ($user->customer == null) {
+                        Customer::create([
+                            'user_id'       => $user->id,
+                            'phone'         => '8801721970168',
+                            'permissions'   => Customer::customerPermissions(),
+                            'notifications' => json_encode([
+                                'login'        => 'no',
+                                'sender_id'    => 'yes',
+                                'keyword'      => 'yes',
+                                'subscription' => 'yes',
+                                'promotion'    => 'yes',
+                                'profile'      => 'yes',
+                            ]),
+                        ]);
+                    }
 
                     $permissions = collect(json_decode($user->customer->permissions, true));
                     session(['permissions' => $permissions]);
@@ -697,7 +720,20 @@
             $sms_unit        = round($amount / $unitInfo->per_credit_cost);
             $payment_methods = PaymentMethods::where('status', true)->get();
 
-            return \view('customer.Accounts.checkout_top_up', compact('breadcrumbs', 'amount', 'sms_unit', 'pageConfigs', 'payment_methods'));
+
+            $country   = Country::where('name', Auth::user()->customer->country)->first();
+            $taxAmount = 0;
+            $taxRate   = 0;
+            if ($country) {
+                $taxRate = AppConfig::getTaxByCountry($country);
+                if ($taxRate > 0) {
+                    $taxAmount = ($amount * $taxRate) / 100;
+                }
+            }
+
+            $totalAmount = $amount + $taxAmount;
+
+            return \view('customer.Accounts.checkout_top_up', compact('breadcrumbs', 'amount', 'sms_unit', 'pageConfigs', 'payment_methods', 'totalAmount', 'taxAmount', 'taxRate'));
         }
 
         public function payTopUp(PayPayment $request): View|Factory|RedirectResponse|Application
@@ -768,6 +804,18 @@
                         ]);
                     }
 
+                    if ($request->payment_methods == PaymentMethods::TYPE_NOWPAYMENTS) {
+                        return view('customer.Payments.nowpayments', [
+                            'pay_address' => $data->getData()->pay_address,
+                            'valid_unit'  => $data->getData()->valid_unit,
+                            'type'        => 'top_up',
+                            'post_data'   => $data->getData()->post_data,
+                            'sms_unit'    => $data->getData()->sms_unit,
+                            'payment_id'  => $data->getData()->payment_id,
+                            'data'        => $data->getData()->data,
+                        ]);
+                    }
+
                     if ($request->payment_methods == PaymentMethods::TYPE_FEDAPAY) {
 
                         $user = User::find($data->getData()->user_id);
@@ -827,121 +875,180 @@
          */
         public function successfulRegisterPayment(User $user, Plan $plan, PaymentMethods $payment_method, Request $request): RedirectResponse
         {
+            $price = Session::get('price');
+            if ($price == null) {
+                $price = $plan->price;
+            }
+
+            $country = Country::where('name', $user->customer->country)->first();
+            // $price
+            $taxAmount    = 0;
+            $total_amount = $price;
+
+            if ($country) {
+                $taxRate = AppConfig::getTaxByCountry($country);
+                if ($taxRate > 0) {
+                    $taxAmount    = ($price * $taxRate) / 100;
+                    $total_amount = $price + $taxAmount;
+                }
+            }
+
 
             switch ($payment_method->type) {
 
                 case PaymentMethods::TYPE_PAYPAL:
 
                     $token = Session::get('paypal_payment_id');
-                    if ($request->token == $token) {
-                        $paymentMethod = PaymentMethods::where('status', true)->where('type', 'paypal')->first();
+
+                    if ($request->get('token') == $token) {
+                        $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYPAL)->first();
 
                         if ($paymentMethod) {
                             $credentials = json_decode($paymentMethod->options);
 
-                            if ($credentials->environment == 'sandbox') {
-                                $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
-                            } else {
-                                $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
-                            }
-
-                            $client = new PayPalHttpClient($environment);
-
-                            $request = new OrdersCaptureRequest($token);
-                            $request->prefer('return=representation');
-
                             try {
-                                // Call API with your client and get a response for your call
-                                $response = $client->execute($request);
+                                $client = PaypalServerSdkClientBuilder::init()
+                                    ->clientCredentialsAuthCredentials(
+                                        ClientCredentialsAuthCredentialsBuilder::init(
+                                            $credentials->client_id,
+                                            $credentials->secret
+                                        )
+                                    );
 
-                                if ($response->statusCode == '201' && $response->result->status == 'COMPLETED' && isset($response->id)) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $user->id,
-                                        'currency_id'    => $plan->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $plan->price,
-                                        'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                        'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
-                                        'transaction_id' => $response->id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                if ($credentials->environment == 'sandbox') {
+                                    $client->environment(Environment::SANDBOX);
+                                } else {
+                                    $client->environment(Environment::PRODUCTION);
+                                }
 
-                                    if ($invoice) {
+// Add logging configuration and build the client
+                                $client = $client->loggingConfiguration(
+                                    LoggingConfigurationBuilder::init()
+                                        ->level(LogLevel::INFO)
+                                        ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                        ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                                )->build();
 
-                                        $subscription                         = new Subscription();
-                                        $subscription->user_id                = $user->id;
-                                        $subscription->start_at               = Carbon::now();
-                                        $subscription->status                 = Subscription::STATUS_ACTIVE;
-                                        $subscription->plan_id                = $plan->getBillableId();
-                                        $subscription->end_period_last_days   = '10';
-                                        $subscription->current_period_ends_at = $subscription->getPeriodEndsAt(Carbon::now());
-                                        $subscription->end_at                 = null;
-                                        $subscription->end_by                 = null;
-                                        $subscription->payment_method_id      = $paymentMethod->id;
-                                        $subscription->save();
 
-                                        // add transaction
-                                        $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
-                                            'end_at'                 => $subscription->end_at,
-                                            'current_period_ends_at' => $subscription->current_period_ends_at,
-                                            'status'                 => SubscriptionTransaction::STATUS_SUCCESS,
-                                            'title'                  => trans('locale.subscription.subscribed_to_plan', ['plan' => $subscription->plan->getBillableName()]),
-                                            'amount'                 => $subscription->plan->getBillableFormattedPrice(),
-                                        ]);
+                                $collect = [
+                                    'id'     => $token,
+                                    'prefer' => 'return=minimal',
+                                ];
 
-                                        // add log
-                                        $subscription->addLog(SubscriptionLog::TYPE_ADMIN_PLAN_ASSIGNED, [
-                                            'plan'  => $subscription->plan->getBillableName(),
-                                            'price' => $subscription->plan->getBillableFormattedPrice(),
-                                        ]);
+                                try {
+                                    $response = $client->getOrdersController()->ordersCapture($collect);
 
-                                        $user->sms_unit          = $plan->getOption('sms_max');
-                                        $user->email_verified_at = Carbon::now();
-                                        $user->save();
+                                    if ($response->isError()) {
 
-                                        $this->sendWelcomeEmail($user);
-
-                                        //Add default Sender id
-                                        $this->planSenderID($plan, $user);
+                                        $description = data_get($response->getResult(), 'details.0.description', 'No description available');
 
                                         return redirect()->route('user.home')->with([
-                                            'status'  => 'success',
-                                            'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            'status'  => 'error',
+                                            'message' => $description,
                                         ]);
+                                    }
+
+                                    if ($response->isSuccess() && $response->getResult()->getStatus() != null && $response->getResult()->getStatus() == 'COMPLETED' && ! empty($response->getResult()->getId())) {
+
+                                        $invoice = Invoices::create([
+                                            'user_id'        => $user->id,
+                                            'currency_id'    => $plan->currency_id,
+                                            'payment_method' => $paymentMethod->id,
+                                            'amount'         => $price,
+                                            'tax'            => $taxAmount,
+                                            'total_amount'   => $total_amount,
+                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
+                                            'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
+                                            'transaction_id' => $response->getResult()->getId(),
+                                            'status'         => Invoices::STATUS_PAID,
+                                        ]);
+
+                                        if ($invoice) {
+
+                                            $subscription                         = new Subscription();
+                                            $subscription->user_id                = $user->id;
+                                            $subscription->start_at               = Carbon::now();
+                                            $subscription->status                 = Subscription::STATUS_ACTIVE;
+                                            $subscription->plan_id                = $plan->getBillableId();
+                                            $subscription->end_period_last_days   = '10';
+                                            $subscription->current_period_ends_at = $subscription->getPeriodEndsAt(Carbon::now());
+                                            $subscription->end_at                 = null;
+                                            $subscription->end_by                 = null;
+                                            $subscription->payment_method_id      = $paymentMethod->id;
+                                            $subscription->save();
+
+                                            // add transaction
+                                            $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
+                                                'end_at'                 => $subscription->end_at,
+                                                'current_period_ends_at' => $subscription->current_period_ends_at,
+                                                'status'                 => SubscriptionTransaction::STATUS_SUCCESS,
+                                                'title'                  => trans('locale.subscription.subscribed_to_plan', ['plan' => $subscription->plan->getBillableName()]),
+                                                'amount'                 => $subscription->plan->getBillableFormattedPrice(),
+                                            ]);
+
+                                            // add log
+                                            $subscription->addLog(SubscriptionLog::TYPE_ADMIN_PLAN_ASSIGNED, [
+                                                'plan'  => $subscription->plan->getBillableName(),
+                                                'price' => $subscription->plan->getBillableFormattedPrice(),
+                                            ]);
+
+                                            $user->sms_unit          = $plan->getOption('sms_max');
+                                            $user->email_verified_at = Carbon::now();
+                                            $user->save();
+
+                                            $this->sendWelcomeEmail($user);
+
+                                            //Add default Sender id
+                                            $this->planSenderID($plan, $user);
+
+                                            return redirect()->route('user.home')->with([
+                                                'status'  => 'success',
+                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            ]);
+                                        }
+
+                                        $user->delete();
+
+                                        return redirect()->route('register')->with([
+                                            'status'  => 'error',
+                                            'message' => __('locale.exceptions.something_went_wrong'),
+                                        ]);
+
                                     }
 
                                     $user->delete();
 
-                                    return redirect()->route('register')->with([
+                                    return redirect()->route('user.home')->with([
                                         'status'  => 'error',
                                         'message' => __('locale.exceptions.something_went_wrong'),
                                     ]);
 
+                                } catch (ApiException $exception) {
+
+                                    $user->delete();
+
+                                    return redirect()->route('user.home')->with([
+                                        'status'  => 'error',
+                                        'message' => $exception->getMessage(),
+                                    ]);
                                 }
 
-                            } catch (Exception $ex) {
+                            } catch (OAuthProviderException $exception) {
 
                                 $user->delete();
 
-                                return redirect()->route('register')->with([
+                                return redirect()->route('user.home')->with([
                                     'status'  => 'error',
-                                    'message' => $ex->getMessage(),
+                                    'message' => $exception->getMessage(),
                                 ]);
                             }
-
-                            $user->delete();
-
-                            return redirect()->route('register')->with([
-                                'status'  => 'info',
-                                'message' => __('locale.sender_id.payment_cancelled'),
-                            ]);
                         }
 
                         $user->delete();
 
                         return redirect()->route('register')->with([
                             'status'  => 'error',
-                            'message' => __('locale.payment_gateways.not_found'),
+                            'message' => __('locale.exceptions.invalid_action'),
                         ]);
                     }
 
@@ -951,6 +1058,7 @@
                         'status'  => 'error',
                         'message' => __('locale.exceptions.invalid_action'),
                     ]);
+
 
                 case PaymentMethods::TYPE_STRIPE:
                     $paymentMethod = PaymentMethods::where('status', true)->where('type', 'stripe')->first();
@@ -970,7 +1078,9 @@
                                     'user_id'        => $user->id,
                                     'currency_id'    => $plan->currency_id,
                                     'payment_method' => $paymentMethod->id,
-                                    'amount'         => $plan->price,
+                                    'amount'         => $price,
+                                    'tax'            => $taxAmount,
+                                    'total_amount'   => $total_amount,
                                     'type'           => Invoices::TYPE_SUBSCRIPTION,
                                     'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                     'transaction_id' => $response->payment_intent,
@@ -1057,7 +1167,9 @@
                             'user_id'        => $user->id,
                             'currency_id'    => $plan->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $plan->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                             'transaction_id' => $plan->uid,
@@ -1148,7 +1260,9 @@
                                         'user_id'        => $user->id,
                                         'currency_id'    => $plan->currency_id,
                                         'payment_method' => $paymentMethod->id,
-                                        'amount'         => $plan->price,
+                                        'amount'         => $price,
+                                        'tax'            => $taxAmount,
+                                        'total_amount'   => $total_amount,
                                         'type'           => Invoices::TYPE_SUBSCRIPTION,
                                         'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                         'transaction_id' => $response->reference(),
@@ -1250,7 +1364,9 @@
                                 'user_id'        => $user->id,
                                 'currency_id'    => $plan->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $plan->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                 'transaction_id' => $request->payment_id,
@@ -1361,7 +1477,9 @@
                             'user_id'        => $user->id,
                             'currency_id'    => $plan->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $plan->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                             'transaction_id' => $txnid,
@@ -1435,7 +1553,9 @@
                                 'user_id'        => $user->id,
                                 'currency_id'    => $plan->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $plan->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                 'transaction_id' => $request->txnid,
@@ -1575,7 +1695,9 @@ POSTXML;
                                         'user_id'        => $user->id,
                                         'currency_id'    => $plan->currency_id,
                                         'payment_method' => $paymentMethod->id,
-                                        'amount'         => $plan->price,
+                                        'amount'         => $price,
+                                        'tax'            => $taxAmount,
+                                        'total_amount'   => $total_amount,
                                         'type'           => Invoices::TYPE_SUBSCRIPTION,
                                         'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                         'transaction_id' => $request->TransID,
@@ -1684,7 +1806,9 @@ POSTXML;
                                             'user_id'        => $user->id,
                                             'currency_id'    => $plan->currency_id,
                                             'payment_method' => $paymentMethod->id,
-                                            'amount'         => $plan->price,
+                                            'amount'         => $price,
+                                            'tax'            => $taxAmount,
+                                            'total_amount'   => $total_amount,
                                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                                             'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                             'transaction_id' => $request->tx_reference,
@@ -1844,7 +1968,9 @@ POSTXML;
                                     'user_id'        => $user->id,
                                     'currency_id'    => $plan->currency_id,
                                     'payment_method' => $paymentMethod->id,
-                                    'amount'         => $plan->price,
+                                    'amount'         => $price,
+                                    'tax'            => $taxAmount,
+                                    'total_amount'   => $total_amount,
                                     'type'           => Invoices::TYPE_SUBSCRIPTION,
                                     'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                     'transaction_id' => $transaction_id,
@@ -1936,10 +2062,10 @@ POSTXML;
 
                             if ($credentials->environment == 'sandbox') {
                                 $auth_url    = 'https://sandbox.payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             } else {
                                 $auth_url    = 'https://payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             }
 
                             $headers = [
@@ -1993,9 +2119,6 @@ POSTXML;
                                 curl_setopt($curl, CURLOPT_URL, $payment_url);
                                 curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
                                 curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-                                curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-                                curl_setopt($curl, CURLOPT_POST, 1);
-                                curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode(['order_id' => $request->order_id]));
                                 curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
 
                                 $payment_data = curl_exec($curl);
@@ -2033,59 +2156,64 @@ POSTXML;
                                         ]);
                                     }
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $user->id,
-                                        'currency_id'    => $plan->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $plan->price,
-                                        'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                        'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
-                                        'transaction_id' => $request->order_id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    if (array_key_exists('status', $result) && $result['status'] == '1') {
 
-                                    if ($invoice) {
-
-                                        $subscription                         = new Subscription();
-                                        $subscription->user_id                = $user->id;
-                                        $subscription->start_at               = Carbon::now();
-                                        $subscription->status                 = Subscription::STATUS_ACTIVE;
-                                        $subscription->plan_id                = $plan->getBillableId();
-                                        $subscription->end_period_last_days   = '10';
-                                        $subscription->current_period_ends_at = $subscription->getPeriodEndsAt(Carbon::now());
-                                        $subscription->end_at                 = null;
-                                        $subscription->end_by                 = null;
-                                        $subscription->payment_method_id      = $paymentMethod->id;
-                                        $subscription->save();
-
-                                        // add transaction
-                                        $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
-                                            'end_at'                 => $subscription->end_at,
-                                            'current_period_ends_at' => $subscription->current_period_ends_at,
-                                            'status'                 => SubscriptionTransaction::STATUS_SUCCESS,
-                                            'title'                  => trans('locale.subscription.subscribed_to_plan', ['plan' => $subscription->plan->getBillableName()]),
-                                            'amount'                 => $subscription->plan->getBillableFormattedPrice(),
+                                        $invoice = Invoices::create([
+                                            'user_id'        => $user->id,
+                                            'currency_id'    => $plan->currency_id,
+                                            'payment_method' => $paymentMethod->id,
+                                            'amount'         => $price,
+                                            'tax'            => $taxAmount,
+                                            'total_amount'   => $total_amount,
+                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
+                                            'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
+                                            'transaction_id' => $request->order_id,
+                                            'status'         => Invoices::STATUS_PAID,
                                         ]);
 
-                                        // add log
-                                        $subscription->addLog(SubscriptionLog::TYPE_ADMIN_PLAN_ASSIGNED, [
-                                            'plan'  => $subscription->plan->getBillableName(),
-                                            'price' => $subscription->plan->getBillableFormattedPrice(),
-                                        ]);
+                                        if ($invoice) {
 
-                                        $user->sms_unit          = $plan->getOption('sms_max');
-                                        $user->email_verified_at = Carbon::now();
-                                        $user->save();
+                                            $subscription                         = new Subscription();
+                                            $subscription->user_id                = $user->id;
+                                            $subscription->start_at               = Carbon::now();
+                                            $subscription->status                 = Subscription::STATUS_ACTIVE;
+                                            $subscription->plan_id                = $plan->getBillableId();
+                                            $subscription->end_period_last_days   = '10';
+                                            $subscription->current_period_ends_at = $subscription->getPeriodEndsAt(Carbon::now());
+                                            $subscription->end_at                 = null;
+                                            $subscription->end_by                 = null;
+                                            $subscription->payment_method_id      = $paymentMethod->id;
+                                            $subscription->save();
 
-                                        $this->sendWelcomeEmail($user);
+                                            // add transaction
+                                            $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
+                                                'end_at'                 => $subscription->end_at,
+                                                'current_period_ends_at' => $subscription->current_period_ends_at,
+                                                'status'                 => SubscriptionTransaction::STATUS_SUCCESS,
+                                                'title'                  => trans('locale.subscription.subscribed_to_plan', ['plan' => $subscription->plan->getBillableName()]),
+                                                'amount'                 => $subscription->plan->getBillableFormattedPrice(),
+                                            ]);
 
-                                        //Add default Sender id
-                                        $this->planSenderID($plan, $user);
+                                            // add log
+                                            $subscription->addLog(SubscriptionLog::TYPE_ADMIN_PLAN_ASSIGNED, [
+                                                'plan'  => $subscription->plan->getBillableName(),
+                                                'price' => $subscription->plan->getBillableFormattedPrice(),
+                                            ]);
 
-                                        return redirect()->route('user.home')->with([
-                                            'status'  => 'success',
-                                            'message' => __('locale.payment_gateways.payment_successfully_made'),
-                                        ]);
+                                            $user->sms_unit          = $plan->getOption('sms_max');
+                                            $user->email_verified_at = Carbon::now();
+                                            $user->save();
+
+                                            $this->sendWelcomeEmail($user);
+
+                                            //Add default Sender id
+                                            $this->planSenderID($plan, $user);
+
+                                            return redirect()->route('user.home')->with([
+                                                'status'  => 'success',
+                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            ]);
+                                        }
                                     }
 
                                     $user->delete();
@@ -2142,7 +2270,9 @@ POSTXML;
                                 'user_id'        => $user->id,
                                 'currency_id'    => $plan->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $plan->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                 'transaction_id' => $payment_id,
@@ -2232,7 +2362,9 @@ POSTXML;
                                         'user_id'        => $user->id,
                                         'currency_id'    => $plan->currency_id,
                                         'payment_method' => $paymentMethod->id,
-                                        'amount'         => $plan->price,
+                                        'amount'         => $price,
+                                        'tax'            => $taxAmount,
+                                        'total_amount'   => $total_amount,
                                         'type'           => Invoices::TYPE_SUBSCRIPTION,
                                         'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                         'transaction_id' => $response['data'][0]['transid'],
@@ -2369,7 +2501,9 @@ POSTXML;
                                 'user_id'        => $user->id,
                                 'currency_id'    => $plan->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $plan->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                 'transaction_id' => $result->getData()->transaction_id,
@@ -2465,7 +2599,9 @@ POSTXML;
                         'user_id'        => $user->id,
                         'currency_id'    => $plan->currency_id,
                         'payment_method' => $paymentMethod->id,
-                        'amount'         => $plan->price,
+                        'amount'         => $price,
+                        'tax'            => $taxAmount,
+                        'total_amount'   => $total_amount,
                         'type'           => Invoices::TYPE_SUBSCRIPTION,
                         'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                         'transaction_id' => $order_id,
@@ -2561,7 +2697,9 @@ POSTXML;
                                     'user_id'        => $user->id,
                                     'currency_id'    => $plan->currency_id,
                                     'payment_method' => $paymentMethod->id,
-                                    'amount'         => $plan->price,
+                                    'amount'         => $price,
+                                    'tax'            => $taxAmount,
+                                    'total_amount'   => $total_amount,
                                     'type'           => Invoices::TYPE_SUBSCRIPTION,
                                     'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                     'transaction_id' => $data->InvoiceId,
@@ -2677,7 +2815,9 @@ POSTXML;
                                         'user_id'        => $user->id,
                                         'currency_id'    => $plan->currency_id,
                                         'payment_method' => $paymentMethod->id,
-                                        'amount'         => $plan->price,
+                                        'amount'         => $price,
+                                        'tax'            => $taxAmount,
+                                        'total_amount'   => $total_amount,
                                         'type'           => Invoices::TYPE_SUBSCRIPTION,
                                         'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                         'transaction_id' => $data[0]['id'],
@@ -2760,8 +2900,7 @@ POSTXML;
                                 'status'  => 'error',
                                 'message' => __('locale.exceptions.something_went_wrong'),
                             ]);
-                        }
-                        catch (GuzzleException $e) {
+                        } catch (GuzzleException $e) {
                             // Extract JSON part from the error string
                             if (preg_match('/{.*}/', $e->getMessage(), $matches)) {
                                 // Decode the JSON to an associative array
@@ -2782,6 +2921,98 @@ POSTXML;
                                 ]);
                             }
                         }
+
+                    }
+
+                    $user->delete();
+
+                    return redirect()->route('register')->with([
+                        'status'  => 'error',
+                        'message' => __('locale.payment_gateways.not_found'),
+                    ]);
+
+                case PaymentMethods::TYPE_RAZORPAY:
+
+                    $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
+
+                    if ($paymentMethod) {
+
+                        $order_id  = Session::get('razorpay_payment_link_reference_id');
+                        $paymentId = $request->input('razorpay_payment_id');
+
+                        if (isset($order_id) && $order_id == $request->razorpay_payment_link_reference_id && empty($paymentId) === false && $request->razorpay_payment_link_status == 'paid') {
+
+                            $invoice = Invoices::create([
+                                'user_id'        => $user->id,
+                                'currency_id'    => $plan->currency_id,
+                                'payment_method' => $paymentMethod->id,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
+                                'type'           => Invoices::TYPE_SUBSCRIPTION,
+                                'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
+                                'transaction_id' => $paymentId,
+                                'status'         => Invoices::STATUS_PAID,
+                            ]);
+
+                            if ($invoice) {
+
+                                $subscription                         = new Subscription();
+                                $subscription->user_id                = $user->id;
+                                $subscription->start_at               = Carbon::now();
+                                $subscription->status                 = Subscription::STATUS_ACTIVE;
+                                $subscription->plan_id                = $plan->getBillableId();
+                                $subscription->end_period_last_days   = '10';
+                                $subscription->current_period_ends_at = $subscription->getPeriodEndsAt(Carbon::now());
+                                $subscription->end_at                 = null;
+                                $subscription->end_by                 = null;
+                                $subscription->payment_method_id      = $paymentMethod->id;
+                                $subscription->save();
+
+                                // add transaction
+                                $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
+                                    'end_at'                 => $subscription->end_at,
+                                    'current_period_ends_at' => $subscription->current_period_ends_at,
+                                    'status'                 => SubscriptionTransaction::STATUS_SUCCESS,
+                                    'title'                  => trans('locale.subscription.subscribed_to_plan', ['plan' => $subscription->plan->getBillableName()]),
+                                    'amount'                 => $subscription->plan->getBillableFormattedPrice(),
+                                ]);
+
+                                // add log
+                                $subscription->addLog(SubscriptionLog::TYPE_ADMIN_PLAN_ASSIGNED, [
+                                    'plan'  => $subscription->plan->getBillableName(),
+                                    'price' => $subscription->plan->getBillableFormattedPrice(),
+                                ]);
+
+                                $user->sms_unit          = $plan->getOption('sms_max');
+                                $user->email_verified_at = Carbon::now();
+                                $user->save();
+
+                                $this->sendWelcomeEmail($user);
+
+                                //Add default Sender id
+                                $this->planSenderID($plan, $user);
+
+                                return redirect()->route('user.home')->with([
+                                    'status'  => 'success',
+                                    'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                ]);
+                            }
+
+                            $user->delete();
+
+                            return redirect()->route('register')->with([
+                                'status'  => 'error',
+                                'message' => __('locale.exceptions.something_went_wrong'),
+                            ]);
+                        }
+
+                        $user->delete();
+
+                        return redirect()->route('register')->with([
+                            'status'  => 'error',
+                            'message' => __('locale.exceptions.something_went_wrong'),
+                        ]);
 
                     }
 
@@ -2827,6 +3058,20 @@ POSTXML;
             $paymentMethod = PaymentMethods::where('status', true)->where('type', 'braintree')->first();
 
             if ($paymentMethod) {
+
+                $country      = Country::where('name', $user->customer->country)->first();
+                $price        = $plan->price; // $price
+                $taxAmount    = 0;
+                $total_amount = $price;
+
+                if ($country) {
+                    $taxRate = AppConfig::getTaxByCountry($country);
+                    if ($taxRate > 0) {
+                        $taxAmount    = ($price * $taxRate) / 100;
+                        $total_amount = $price + $taxAmount;
+                    }
+                }
+
                 $credentials = json_decode($paymentMethod->options);
 
                 try {
@@ -2851,7 +3096,9 @@ POSTXML;
                             'user_id'        => $user->id,
                             'currency_id'    => $plan->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $plan->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                             'transaction_id' => $result->transaction->id,
@@ -2957,6 +3204,19 @@ POSTXML;
             if ($paymentMethod) {
                 $credentials = json_decode($paymentMethod->options);
 
+                $country      = Country::where('name', $user->customer->country)->first();
+                $price        = $plan->price; // $price
+                $taxAmount    = 0;
+                $total_amount = $price;
+
+                if ($country) {
+                    $taxRate = AppConfig::getTaxByCountry($country);
+                    if ($taxRate > 0) {
+                        $taxAmount    = ($price * $taxRate) / 100;
+                        $total_amount = $price + $taxAmount;
+                    }
+                }
+
                 try {
 
                     $merchantAuthentication = new AnetAPI\MerchantAuthenticationType();
@@ -3021,7 +3281,9 @@ POSTXML;
                             'user_id'        => $user->id,
                             'currency_id'    => $plan->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $plan->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                             'transaction_id' => $result->getRefId(),
@@ -3120,11 +3382,27 @@ POSTXML;
                     if ($paymentMethod) {
 
                         if ($plan && $user) {
+
+                            $country      = Country::where('name', $user->customer->country)->first();
+                            $price        = $plan->price; // $price
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => $user->id,
                                 'currency_id'    => $plan->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $plan->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                 'transaction_id' => $request->bank_tran_id,
@@ -3221,11 +3499,27 @@ POSTXML;
                     if ($paymentMethod) {
 
                         if ($plan) {
+
+                            $country      = Country::where('name', $user->customer->country)->first();
+                            $price        = $plan->price; // $price
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => $user->id,
                                 'currency_id'    => $plan->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $plan->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                 'transaction_id' => $request->pg_txnid,
@@ -3310,6 +3604,12 @@ POSTXML;
 
         public function sendWelcomeEmail($user)
         {
+
+            Auth::loginUsingId($user->id);
+
+            $permissions = collect(json_decode($user->customer->permissions, true));
+            session(['permissions' => $permissions]);
+
             if (Helper::app_config('user_registration_notification_email')) {
                 $user->notify(new WelcomeEmailNotification($user->first_name, $user->last_name, $user->email, route('login'), ''));
             }
@@ -3337,7 +3637,7 @@ POSTXML;
                         'frequency_amount' => $plan->getOption('sender_id_frequency_amount'),
                         'frequency_unit'   => $plan->getOption('sender_id_frequency_unit'),
                         'currency_id'      => $plan->currency->id,
-                        'validity_date'    => $current->add($plan->getOption('sender_id_frequency_unit'), $plan->getOption('sender_id_frequency_amount')),
+                        'validity_date'    => $current->add($plan->getOption('sender_id_frequency_unit'), (int) $plan->getOption('sender_id_frequency_amount')),
                         'payment_claimed'  => true,
                         'user_id'          => $user->id,
                     ]);
@@ -3389,11 +3689,27 @@ POSTXML;
 
                     if (is_array($result) && array_key_exists('output_ResponseCode', $result) && array_key_exists('output_ResponseDesc', $result)) {
                         if ($result['output_ResponseCode'] == 'INS-0') {
+
+                            $country      = Country::where('name', $user->customer->country)->first();
+                            $price        = $plan->price; // $price
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => $user->id,
                                 'currency_id'    => $plan->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $plan->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                                 'transaction_id' => $result['output_TransactionID'],
@@ -3789,6 +4105,60 @@ POSTXML;
             $units = round($amount / $unitInfo->per_credit_cost);
 
             return response()->json(['units' => $units]);
+        }
+
+        public function dltEntityId(Request $request)
+        {
+            if (config('app.stage') == 'demo') {
+                return redirect()->route('user.account')->withInput(['tab' => 'dlt_entity_id'])->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+
+            Auth::user()->update([
+                'dlt_entity_id' => $request->dlt_entity_id,
+            ]);
+
+            return redirect()->route('user.account')->withInput(['tab' => 'dlt_entity_id'])->with([
+                'status'  => 'success',
+                'message' => 'DLT Entity ID was successfully updated',
+            ]);
+        }
+
+
+        public function dltTelemarketerId(Request $request)
+        {
+            if (config('app.stage') == 'demo') {
+                return redirect()->route('user.account')->withInput(['tab' => 'dlt_telemarketer_id'])->with([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+
+            Auth::user()->update([
+                'dlt_telemarketer_id' => $request->dlt_telemarketer_id,
+            ]);
+
+            return redirect()->route('user.account')->withInput(['tab' => 'dlt_telemarketer_id'])->with([
+                'status'  => 'success',
+                'message' => 'DLT Telemarketer ID was successfully updated',
+            ]);
+        }
+
+
+        /*Version 3.13.0*/
+
+
+        /**
+         * @throws AuthorizationException
+         */
+        public function impersonate(User $user): mixed
+        {
+            return $this->account->impersonate($user);
+
         }
 
     }

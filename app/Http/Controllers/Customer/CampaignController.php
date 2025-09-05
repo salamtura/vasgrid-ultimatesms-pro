@@ -3,6 +3,7 @@
     namespace App\Http\Controllers\Customer;
 
     use App\Http\Requests\Campaigns\CampaignBuilderRequest;
+    use App\Http\Requests\Campaigns\GenerateAIMessageRequest;
     use App\Http\Requests\Campaigns\ImportRequest;
     use App\Http\Requests\Campaigns\ImportVoiceRequest;
     use App\Http\Requests\Campaigns\MMSCampaignBuilderRequest;
@@ -32,6 +33,7 @@
     use App\Models\TemplateTags;
     use App\Models\User;
     use App\Repositories\Contracts\CampaignRepository;
+    use Exception;
     use Illuminate\Auth\Access\AuthorizationException;
     use Illuminate\Contracts\Foundation\Application;
     use Illuminate\Contracts\View\Factory;
@@ -44,6 +46,7 @@
     use libphonenumber\NumberParseException;
     use libphonenumber\PhoneNumberUtil;
     use Maatwebsite\Excel\Facades\Excel;
+    use OpenAI;
     use stdClass;
 
     class CampaignController extends CustomerBaseController
@@ -109,11 +112,16 @@
                 ['name' => __('locale.menu.Quick Send')],
             ];
 
-            $sender_ids = Auth::user()->customer->getOption('sender_id_verification') === 'yes'
-                ? Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get()
-                : null;
+            $sender_ids = Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get();
 
-            $phone_numbers = PhoneNumbers::where('user_id', auth()->user()->id)->where('status', 'assigned')->get();
+            $phone_numbers = PhoneNumbers::where('user_id', auth()->id())
+                ->where('status', 'assigned')
+                ->get()
+                ->filter(function ($number) {
+                    $caps = json_decode($number->capabilities, true);
+
+                    return is_array($caps) && in_array('sms', $caps);
+                });
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
             if ( ! $activeSubscription) {
@@ -162,77 +170,88 @@
          */
         public function postQuickSend(Campaigns $campaign, QuickSendRequest $request): RedirectResponse
         {
-            if (config('app.stage') == 'demo') {
-                return redirect()->route('customer.sms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Sorry! This option is not available in demo mode',
-                ]);
+            if (config('app.stage') === 'demo') {
+                return $this->quickSendError('sms', 'Sorry! This option is not available in demo mode');
             }
 
-            $activeSubscription = Auth::user()->customer->activeSubscription();
-            if ($activeSubscription) {
-                $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
-                if ( ! $plan) {
-                    return redirect()->route('customer.sms.quick_send')->with([
-                        'status'  => 'error',
-                        'message' => 'Purchased plan is not active. Please contact support team.',
-                    ]);
+            $user               = Auth::user();
+            $customer           = $user->customer;
+            $activeSubscription = $customer->activeSubscription();
+
+            if ( ! $activeSubscription) {
+                return $this->quickSendError('sms', __('locale.customer.no_active_subscription'));
+            }
+
+            $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
+            if ( ! $plan) {
+                return $this->quickSendError('sms', __('locale.customer.no_active_subscription'));
+            }
+
+            // TRAI-DLT compliance checks
+            if (config('app.trai_dlt') && $plan->is_dlt) {
+                if (empty($request->input('dlt_template_id'))) {
+                    return $this->quickSendError('sms', 'DLT Template ID is required.');
                 }
-            }
 
-            if (config('app.trai_dlt') && $activeSubscription->plan->is_dlt && $request->input('dlt_template_id') == null) {
-                return redirect()->route('customer.sms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'DLT Template id is required',
-                ]);
+                if (empty($user->dlt_entity_id)) {
+                    return $this->quickSendError('sms', 'The DLT Entity ID is mandatory. Kindly reach out to the system administrator for further assistance.');
+                }
             }
 
             $recipients = $this->getRecipients($request);
 
-            if ($recipients->count() < 1) {
-                return redirect()->route('customer.sms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => __('locale.campaigns.at_least_one_number'),
-                ]);
+            if ($recipients->isEmpty()) {
+                return $this->quickSendError('sms', __('locale.campaigns.at_least_one_number'));
             }
 
             if ($recipients->count() > 100) {
-                return redirect()->route('customer.sms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'You cannot send more than 100 SMS in a single request.',
-                ]);
+                return $this->quickSendError('sms', __('locale.campaigns.too_many_numbers'));
             }
 
-            $sendData = $request->except('_token', 'recipients', 'delimiter');
+            // Check if customer needs to select a sending server
+            $sendingServersExist = CustomerBasedSendingServer::where('user_id', $user->id)->where('status', 1)->exists();
+            if ($sendingServersExist && ! $request->has('sending_server')) {
+                return $this->quickSendError('sms', 'Please select your sending server.');
+            }
+
+            $sendData            = $request->except('_token', 'recipients', 'delimiter');
+            $sendData['message'] = str_replace("\r", '', $sendData['message']);
+
+            $validateData = $this->campaigns->checkQuickSendValidation($sendData);
+            $responseData = $validateData->getData();
+
+            if ($responseData->status === 'error') {
+                return $this->quickSendError('sms', $responseData->message);
+            }
+
+            // Pre-set values for all iterations
+            $sendData['sender_id'] = $responseData->sender_id;
+            $sendData['sms_type']  = $responseData->sms_type;
+            $sendData['user']      = User::find($responseData->user_id);
 
             $errors = [];
 
-            $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->count();
-
-            if ($sendingServers && ! isset($request->sending_server)) {
-                return redirect()->route('customer.sms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Please select your sending server',
-                ]);
-            }
-
-            $validateData = $this->campaigns->checkQuickSendValidation($sendData);
-
-            if ($validateData->getData()->status == 'error') {
-                return redirect()->route('customer.sms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $validateData->getData()->message,
-                ]);
-            }
-
-            $sendData['sender_id'] = $validateData->getData()->sender_id;
-            $sendData['sms_type']  = $validateData->getData()->sms_type;
-            $sendData['user']      = User::find($validateData->getData()->user_id);
-
             foreach ($recipients as $recipient) {
-                $recipient = str_replace(['(', ')', '+', '-', ' '], '', $recipient);
+                $cleanRecipient = str_replace(['(', ')', '+', '-', ' '], '', $recipient);
+                $phone          = $this->getPhoneNumber($cleanRecipient, $request->input('country_code'));
 
-                $phone = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                if ( ! is_array($phone)) {
+                    $errors[] = $phone;
+                    continue;
+                }
+
+                $coverage = $plan->plansCoverageCountries->firstWhere('country_id', $phone['country_id']);
+
+                if ( ! $coverage) {
+                    $errors[] = __('locale.campaigns.country_not_covered', ['country' => $phone['country_code']]);
+                    continue;
+                }
+
+                $options = json_decode($coverage['options'], true);
+                if (empty($options['plain'])) {
+                    $errors[] = __('locale.campaigns.sms_not_covered', ['country' => $phone['country_code'], 'sms_type' => 'Plain']);
+                    continue;
+                }
 
                 $sendData['country_code'] = $phone['country_code'];
                 $sendData['recipient']    = $phone['recipient'];
@@ -240,25 +259,24 @@
 
                 $data = $this->campaigns->quickSend($campaign, $sendData);
 
-                if ($data->getData()->status === 'error') {
+                if ($data->getData()->status !== 'success') {
                     $errors[] = $data->getData()->message;
                 }
             }
 
             if ( ! empty($errors)) {
-                $errorMessage = implode('<br>', $errors);
-
                 return redirect()->route('customer.sms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $errorMessage,
+                    'status'  => 'warning',
+                    'message' => implode('<br>', $errors),
                 ]);
             }
 
             return redirect()->route('customer.reports.all')->with([
-                'status'  => 'info',
+                'status'  => 'success',
                 'message' => __('locale.campaigns.message_successfully_delivered'),
             ]);
         }
+
 
         private function getRecipients($request)
         {
@@ -285,10 +303,8 @@
             try {
                 $countryCode = null;
                 if ($countryCodeInput != 0) {
-                    $country = Country::find($countryCodeInput);
-                    if ($country) {
-                        $countryCode = $country->country_code;
-                    }
+                    $country     = Country::find($countryCodeInput);
+                    $countryCode = $country?->country_code;
                 }
 
                 $phoneUtil         = PhoneNumberUtil::getInstance();
@@ -297,20 +313,22 @@
                 $countryCode       = $phoneNumberObject->getCountryCode();
 
 
-                if ( ! $phoneUtil->isPossibleNumber($phoneNumberObject) || empty($countryCode) || empty($regionCode)) {
-                    return __('locale.customer.invalid_phone_number', ['phone' => $countryCode . $recipient]);
-                }
-
-
                 $nationalNumber = $phoneNumberObject->isItalianLeadingZero()
                     ? '0' . $phoneNumberObject->getNationalNumber()
                     : $phoneNumberObject->getNationalNumber();
 
+                if ( ! $phoneUtil->isPossibleNumber($phoneNumberObject) || empty($countryCode) || empty($regionCode)) {
+                    return __('locale.customer.invalid_phone_number', ['phone' => $countryCode . $nationalNumber]);
+                }
+
+                $country   = Country::where('country_code', $countryCode)->where('iso_code', $regionCode)->first();
+                $countryId = $country?->id;
 
                 return [
                     'country_code' => $countryCode,
                     'region_code'  => $regionCode,
                     'recipient'    => $nationalNumber,
+                    'country_id'   => $countryId,
                 ];
             } catch (NumberParseException $exception) {
                 return $exception->getMessage();
@@ -422,6 +440,12 @@
                 ]);
             }
 
+            if (config('app.trai_dlt') && $activeSubscription->plan->is_dlt && Auth::user()->dlt_entity_id == null) {
+                return redirect()->route('customer.sms.campaign_builder')->with([
+                    'status'  => 'error',
+                    'message' => 'The DLT Entity ID is mandatory. Kindly reach out to the system administrator for further assistance',
+                ]);
+            }
 
             $data = $this->campaigns->campaignBuilder($campaign, $request->except('_token'));
 
@@ -632,11 +656,16 @@
                 ['name' => __('locale.menu.Quick Send')],
             ];
 
-            $sender_ids = Auth::user()->customer->getOption('sender_id_verification') === 'yes'
-                ? Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get()
-                : null;
+            $sender_ids = Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get();
 
-            $phone_numbers = PhoneNumbers::where('user_id', auth()->user()->id)->where('status', 'assigned')->get();
+            $phone_numbers = PhoneNumbers::where('user_id', auth()->id())
+                ->where('status', 'assigned')
+                ->get()
+                ->filter(function ($number) {
+                    $caps = json_decode($number->capabilities, true);
+
+                    return is_array($caps) && in_array('voice', $caps);
+                });
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
             if ( ! $activeSubscription) {
@@ -675,10 +704,7 @@
         public function postVoiceQuickSend(Campaigns $campaign, VoiceQuickSendRequest $request): RedirectResponse
         {
             if (config('app.stage') == 'demo') {
-                return redirect()->route('customer.voice.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Sorry! This option is not available in demo mode',
-                ]);
+                return $this->quickSendError('voice', 'Sorry! This option is not available in demo mode');
             }
 
             if ($request->has('show_manual_input')) {
@@ -701,30 +727,24 @@
             }
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
-            if ($activeSubscription) {
-                $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
-                if ( ! $plan) {
-                    return redirect()->route('customer.voice.quick_send')->with([
-                        'status'  => 'error',
-                        'message' => 'Purchased plan is not active. Please contact support team.',
-                    ]);
-                }
+
+            if ( ! $activeSubscription) {
+                return $this->quickSendError('voice', __('locale.customer.no_active_subscription'));
+            }
+
+            $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
+            if ( ! $plan) {
+                return $this->quickSendError('voice', __('locale.customer.no_active_subscription'));
             }
 
             $recipients = $this->getRecipients($request);
 
             if ($recipients->count() < 1) {
-                return redirect()->route('customer.voice.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => __('locale.campaigns.at_least_one_number'),
-                ]);
+                return $this->quickSendError('voice', __('locale.campaigns.at_least_one_number'));
             }
 
             if ($recipients->count() > 100) {
-                return redirect()->route('customer.voice.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'You cannot send more than 100 SMS in a single request.',
-                ]);
+                return $this->quickSendError('voice', __('locale.campaigns.too_many_numbers'));
             }
 
             $sendData = $request->except('_token', 'recipients', 'delimiter');
@@ -735,19 +755,13 @@
             $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->count();
 
             if ($sendingServers && ! isset($request->sending_server)) {
-                return redirect()->route('customer.voice.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Please select your sending server',
-                ]);
+                return $this->quickSendError('voice', 'Please select a sending server.');
             }
 
             $validateData = $this->campaigns->checkQuickSendValidation($sendData);
 
             if ($validateData->getData()->status == 'error') {
-                return redirect()->route('customer.voice.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $validateData->getData()->message,
-                ]);
+                return $this->quickSendError('voice', $validateData->getData()->message);
             }
 
             if ($request->has('show_manual_input')) {
@@ -760,7 +774,20 @@
 
             foreach ($recipients as $recipient) {
 
-                $phone                    = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                $phone    = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                $coverage = $plan->plansCoverageCountries->firstWhere('country_id', $phone['country_id']);
+
+                if ( ! $coverage) {
+                    $errors[] = __('locale.campaigns.country_not_covered', ['country' => $phone['country_code']]);
+                    continue;
+                }
+
+                $options = json_decode($coverage['options'], true);
+                if (empty($options['voice'])) {
+                    $errors[] = __('locale.campaigns.sms_not_covered', ['country' => $phone['country_code'], 'sms_type' => 'Voice']);
+                    continue;
+                }
+
                 $sendData['country_code'] = $phone['country_code'];
                 $sendData['recipient']    = $phone['recipient'];
                 $sendData['region_code']  = $phone['region_code'];
@@ -820,7 +847,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('voice');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
             return view('customer.Campaigns.voiceCampaignBuilder', $compactData);
@@ -941,7 +968,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('voice');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
             return view('customer.Campaigns.voiceImport', $compactData);
@@ -1042,11 +1069,16 @@
                 ['name' => __('locale.menu.Quick Send')],
             ];
 
-            $sender_ids = Auth::user()->customer->getOption('sender_id_verification') === 'yes'
-                ? Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get()
-                : null;
+            $sender_ids = Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get();
 
-            $phone_numbers = PhoneNumbers::where('user_id', auth()->user()->id)->where('status', 'assigned')->get();
+            $phone_numbers = PhoneNumbers::where('user_id', auth()->id())
+                ->where('status', 'assigned')
+                ->get()
+                ->filter(function ($number) {
+                    $caps = json_decode($number->capabilities, true);
+
+                    return is_array($caps) && in_array('mms', $caps);
+                });
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
             if ( ! $activeSubscription) {
@@ -1082,101 +1114,104 @@
          *
          * @return RedirectResponse
          */
+
         public function postMMSQuickSend(Campaigns $campaign, MMSQuickSendRequest $request): RedirectResponse
         {
-            if (config('app.stage') == 'demo') {
-                return redirect()->route('customer.mms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Sorry! This option is not available in demo mode',
-                ]);
+            if (config('app.stage') === 'demo') {
+                return $this->quickSendError('mms', 'Sorry, this feature is disabled in demo version.');
             }
 
-            $activeSubscription = Auth::user()->customer->activeSubscription();
-            if ($activeSubscription) {
-                $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
-                if ( ! $plan) {
-                    return redirect()->route('customer.mms.quick_send')->with([
-                        'status'  => 'error',
-                        'message' => 'Purchased plan is not active. Please contact support team.',
-                    ]);
-                }
+            $user               = Auth::user();
+            $customer           = $user->customer;
+            $activeSubscription = $customer->activeSubscription();
+
+            if ( ! $activeSubscription) {
+                return $this->quickSendError('mms', __('locale.customer.no_active_subscription'));
+            }
+
+            $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
+            if ( ! $plan) {
+                return $this->quickSendError('mms', __('locale.customer.no_active_subscription'));
             }
 
             $recipients = $this->getRecipients($request);
-
-            if ($recipients->count() < 1) {
-                return redirect()->route('customer.mms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => __('locale.campaigns.at_least_one_number'),
-                ]);
+            if ($recipients->isEmpty()) {
+                return $this->quickSendError('mms', 'No recipients found.');
             }
 
             if ($recipients->count() > 100) {
-                return redirect()->route('customer.mms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'You cannot send more than 100 SMS in a single request.',
-                ]);
+                return $this->quickSendError('mms', __('locale.campaigns.too_many_numbers'));
+            }
+
+            if ( ! $request->hasFile('mms_file')) {
+                return $this->quickSendError('mms', 'MMS media file is required.');
             }
 
             $sendData              = $request->except('_token', 'recipients', 'delimiter');
             $sendData['media_url'] = Tool::uploadImage($request->file('mms_file'));
 
-            $errors  = [];
-            $success = [];
+            // Validate sending server
+            $sendingServersExist = CustomerBasedSendingServer::where('user_id', $user->id)->where('status', 1)->exists();
 
-
-            $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->count();
-
-            if ($sendingServers && ! isset($request->sending_server)) {
-                return redirect()->route('customer.mms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Please select your sending server',
-                ]);
+            if ($sendingServersExist && ! $request->has('sending_server')) {
+                return $this->quickSendError('mms', 'No sending server selected.');
             }
 
             $validateData = $this->campaigns->checkQuickSendValidation($sendData);
+            $validated    = $validateData->getData();
 
-            if ($validateData->getData()->status == 'error') {
-                return redirect()->route('customer.mms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $validateData->getData()->message,
-                ]);
+            if ($validated->status === 'error') {
+                return $this->quickSendError('mms', $validated->message);
             }
 
-            $sendData['sender_id'] = $validateData->getData()->sender_id;
-            $sendData['sms_type']  = $validateData->getData()->sms_type;
-            $sendData['user']      = User::find($validateData->getData()->user_id);
+            $sendData['sender_id'] = $validated->sender_id;
+            $sendData['sms_type']  = $validated->sms_type;
+            $sendData['user']      = User::find($validated->user_id);
+
+            $errors  = [];
+            $success = [];
 
             foreach ($recipients as $recipient) {
+                $phone = $this->getPhoneNumber($recipient, $request->input('country_code'));
 
-                $phone                    = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                if ( ! is_array($phone)) {
+                    $errors[] = $phone;
+                    continue;
+                }
+
+                $coverage = $plan->plansCoverageCountries->firstWhere('country_id', $phone['country_id']);
+                if ( ! $coverage) {
+                    $errors[] = __('locale.campaigns.country_not_covered', ['country' => $phone['country_code']]);
+                    continue;
+                }
+
+                $options = json_decode($coverage['options'], true);
+                if (empty($options['mms'])) {
+                    $errors[] = __('locale.campaigns.sms_not_covered', ['country' => $phone['country_code'], 'sms_type' => 'MMS']);
+                    continue;
+                }
+
                 $sendData['country_code'] = $phone['country_code'];
                 $sendData['recipient']    = $phone['recipient'];
                 $sendData['region_code']  = $phone['region_code'];
 
-                $data = $this->campaigns->quickSend($campaign, $sendData);
+                $response = $this->campaigns->quickSend($campaign, $sendData);
+                $result   = $response->getData();
 
-                if ($data->getData()->status === 'error') {
-                    $errors[] = $data->getData()->message;
-                } else if ($data->getData()->status === 'success' || $data->getData()->status === 'info') {
-                    $success[] = $data->getData()->message;
+                if ($result->status === 'error') {
+                    $errors[] = $result->message;
+                } else if (in_array($result->status, ['success', 'info'])) {
+                    $success[] = $result->message;
                 }
             }
 
             if ( ! empty($errors)) {
-                $errorMessage = implode(' ', $errors);
-
-                return redirect()->route('customer.mms.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $errorMessage,
-                ]);
+                return $this->quickSendError('mms', implode(' ', $errors));
             }
-
-            $successMessage = implode(' ', $success);
 
             return redirect()->route('customer.reports.all')->with([
                 'status'  => 'info',
-                'message' => $successMessage,
+                'message' => implode(' ', $success),
             ]);
         }
 
@@ -1206,7 +1241,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('mms');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
             return view('customer.Campaigns.mmsCampaignBuilder', $compactData);
@@ -1301,7 +1336,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('mms');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
             return view('customer.Campaigns.mmsImport', $compactData);
@@ -1406,11 +1441,16 @@
                 ['name' => __('locale.menu.Quick Send')],
             ];
 
-            $sender_ids = Auth::user()->customer->getOption('sender_id_verification') === 'yes'
-                ? Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get()
-                : null;
+            $sender_ids = Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get();
 
-            $phone_numbers = PhoneNumbers::where('user_id', auth()->user()->id)->where('status', 'assigned')->get();
+            $phone_numbers = PhoneNumbers::where('user_id', auth()->id())
+                ->where('status', 'assigned')
+                ->get()
+                ->filter(function ($number) {
+                    $caps = json_decode($number->capabilities, true);
+
+                    return is_array($caps) && in_array('whatsapp', $caps);
+                });
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
             if ( ! $activeSubscription) {
@@ -1449,37 +1489,28 @@
         public function postWhatsAppQuickSend(Campaigns $campaign, WhatsAppQuickSendRequest $request): RedirectResponse
         {
             if (config('app.stage') == 'demo') {
-                return redirect()->route('customer.whatsapp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Sorry! This option is not available in demo mode',
-                ]);
+                return $this->quickSendError('whatsapp', 'Sorry! This option is not available in demo mode');
             }
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
-            if ($activeSubscription) {
-                $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
-                if ( ! $plan) {
-                    return redirect()->route('customer.whatsapp.quick_send')->with([
-                        'status'  => 'error',
-                        'message' => 'Purchased plan is not active. Please contact support team.',
-                    ]);
-                }
+            if ( ! $activeSubscription) {
+                return $this->quickSendError('whatsapp', __('locale.customer.no_active_subscription'));
+            }
+
+            $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
+
+            if ( ! $plan) {
+                return $this->quickSendError('whatsapp', __('locale.customer.no_active_subscription'));
             }
 
             $recipients = $this->getRecipients($request);
 
             if ($recipients->count() < 1) {
-                return redirect()->route('customer.whatsapp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => __('locale.campaigns.at_least_one_number'),
-                ]);
+                return $this->quickSendError('whatsapp', __('locale.campaigns.at_least_one_number'));
             }
 
             if ($recipients->count() > 100) {
-                return redirect()->route('customer.whatsapp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'You cannot send more than 100 SMS in a single request.',
-                ]);
+                return $this->quickSendError('whatsapp', __('locale.campaigns.too_many_numbers'));
             }
 
             $sendData = $request->except('_token', 'recipients', 'delimiter', 'mms_file', 'language');
@@ -1499,19 +1530,13 @@
             $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->count();
 
             if ($sendingServers && ! isset($request->sending_server)) {
-                return redirect()->route('customer.whatsapp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Please select your sending server',
-                ]);
+                return $this->quickSendError('whatsapp', 'Please select a sending server');
             }
 
             $validateData = $this->campaigns->checkQuickSendValidation($sendData);
 
             if ($validateData->getData()->status == 'error') {
-                return redirect()->route('customer.whatsapp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $validateData->getData()->message,
-                ]);
+                return $this->quickSendError('whatsapp', $validateData->getData()->message);
             }
 
             $sendData['sender_id'] = $validateData->getData()->sender_id;
@@ -1521,7 +1546,21 @@
 
             foreach ($recipients as $recipient) {
 
-                $phone                    = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                $phone    = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                $coverage = $plan->plansCoverageCountries->firstWhere('country_id', $phone['country_id']);
+
+                if ( ! $coverage) {
+                    $errors[] = __('locale.campaigns.country_not_covered', ['country' => $phone['country_code']]);
+                    continue;
+                }
+
+                $options = json_decode($coverage['options'], true);
+                if (empty($options['whatsapp'])) {
+                    $errors[] = __('locale.campaigns.sms_not_covered', ['country' => $phone['country_code'], 'sms_type' => 'WhatsApp']);
+                    continue;
+                }
+
+
                 $sendData['country_code'] = $phone['country_code'];
                 $sendData['recipient']    = $phone['recipient'];
                 $sendData['region_code']  = $phone['region_code'];
@@ -1580,7 +1619,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('whatsapp');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
 
@@ -1676,7 +1715,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('whatsapp');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
             return view('customer.Campaigns.whatsAppImport', $compactData);
@@ -1886,7 +1925,7 @@
         /**
          * @return array|RedirectResponse
          */
-        private function getCampaignBuilderData()
+        private function getCampaignBuilderData($type = 'sms')
         {
 
             $customer = Auth::user()->customer;
@@ -1898,11 +1937,18 @@
                 ]);
             }
 
-            $sender_ids = $customer->getOption('sender_id_verification') === 'yes'
-                ? Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get()
-                : null;
+            $sender_ids = Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get();
 
-            $phone_numbers  = PhoneNumbers::where('user_id', auth()->user()->id)->where('status', 'assigned')->get();
+
+            $phone_numbers = PhoneNumbers::where('user_id', auth()->id())
+                ->where('status', 'assigned')
+                ->get()
+                ->filter(function ($number) use ($type) {
+                    $caps = json_decode($number->capabilities, true);
+
+                    return is_array($caps) && in_array($type, $caps);
+                });
+
             $template_tags  = TemplateTags::get();
             $contact_groups = ContactGroups::where('status', 1)->where('customer_id', auth()->user()->id)->get();
             $templates      = Templates::where('user_id', auth()->user()->id)->where('status', 1)->get();
@@ -1952,11 +1998,16 @@
                 ['name' => __('locale.menu.Quick Send')],
             ];
 
-            $sender_ids = Auth::user()->customer->getOption('sender_id_verification') === 'yes'
-                ? Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get()
-                : null;
+            $sender_ids = Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get();
 
-            $phone_numbers = PhoneNumbers::where('user_id', auth()->user()->id)->where('status', 'assigned')->get();
+            $phone_numbers = PhoneNumbers::where('user_id', auth()->id())
+                ->where('status', 'assigned')
+                ->get()
+                ->filter(function ($number) {
+                    $caps = json_decode($number->capabilities, true);
+
+                    return is_array($caps) && in_array('viber', $caps);
+                });
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
             if ( ! $activeSubscription) {
@@ -1992,104 +2043,113 @@
          *
          * @return RedirectResponse
          */
+
         public function postViberQuickSend(Campaigns $campaign, ViberQuickSendRequest $request): RedirectResponse
         {
-            if (config('app.stage') == 'demo') {
-                return redirect()->route('customer.viber.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Sorry! This option is not available in demo mode',
-                ]);
+            if (config('app.stage') === 'demo') {
+                return $this->quickSendError('viber', 'Sorry! This option is not available in demo mode');
             }
 
-            $activeSubscription = Auth::user()->customer->activeSubscription();
-            if ($activeSubscription) {
-                $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
-                if ( ! $plan) {
-                    return redirect()->route('customer.viber.quick_send')->with([
-                        'status'  => 'error',
-                        'message' => 'Purchased plan is not active. Please contact support team.',
-                    ]);
-                }
+            $user               = Auth::user();
+            $customer           = $user->customer;
+            $activeSubscription = $customer->activeSubscription();
+
+            if ( ! $activeSubscription) {
+                return $this->quickSendError('viber', __('locale.customer.no_active_subscription'));
+            }
+
+            $plan = Plan::where('status', true)
+                ->where('id', $activeSubscription->plan_id)
+                ->first();
+
+            if ( ! $plan) {
+                return $this->quickSendError('viber', __('locale.customer.no_active_subscription'));
             }
 
             $recipients = $this->getRecipients($request);
 
-            if ($recipients->count() < 1) {
-                return redirect()->route('customer.viber.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => __('locale.campaigns.at_least_one_number'),
-                ]);
+            if ($recipients->isEmpty()) {
+                return $this->quickSendError('viber', __('locale.campaigns.at_least_one_number'));
             }
 
             if ($recipients->count() > 100) {
-                return redirect()->route('customer.viber.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'You cannot send more than 100 SMS in a single request.',
-                ]);
+                return $this->quickSendError('viber', __('locale.campaigns.too_many_numbers'));
             }
 
             $sendData = $request->except('_token', 'recipients', 'delimiter', 'mms_file');
 
-            if (isset($request->mms_file)) {
+            if ($request->hasFile('mms_file')) {
                 $sendData['media_url'] = Tool::uploadImage($request->file('mms_file'));
             }
+
+            // Validate sending server
+            $sendingServersExist = CustomerBasedSendingServer::where('user_id', $user->id)
+                ->where('status', 1)
+                ->exists();
+
+            if ($sendingServersExist && ! $request->has('sending_server')) {
+                return $this->quickSendError('viber', 'Please select your sending server');
+            }
+
+            $validateData = $this->campaigns->checkQuickSendValidation($sendData);
+            $validated    = $validateData->getData();
+
+            if ($validated->status === 'error') {
+                return $this->quickSendError('viber', $validated->message);
+            }
+
+            // Set up send data
+            $sendData['sender_id'] = $validated->sender_id;
+            $sendData['sms_type']  = $validated->sms_type;
+            $sendData['user']      = User::find($validated->user_id);
 
             $errors  = [];
             $success = [];
 
-
-            $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->count();
-
-            if ($sendingServers && ! isset($request->sending_server)) {
-                return redirect()->route('customer.viber.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Please select your sending server',
-                ]);
-            }
-
-            $validateData = $this->campaigns->checkQuickSendValidation($sendData);
-
-            if ($validateData->getData()->status == 'error') {
-                return redirect()->route('customer.viber.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $validateData->getData()->message,
-                ]);
-            }
-
-            $sendData['sender_id'] = $validateData->getData()->sender_id;
-            $sendData['sms_type']  = $validateData->getData()->sms_type;
-            $sendData['user']      = User::find($validateData->getData()->user_id);
-
             foreach ($recipients as $recipient) {
+                $phone = $this->getPhoneNumber($recipient, $request->input('country_code'));
 
-                $phone                    = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                if ( ! is_array($phone)) {
+                    $errors[] = $phone;
+                    continue;
+                }
+
+                $coverage = $plan->plansCoverageCountries->firstWhere('country_id', $phone['country_id']);
+                if ( ! $coverage) {
+                    $errors[] = __('locale.campaigns.country_not_covered', ['country' => $phone['country_code']]);
+                    continue;
+                }
+
+                $options = json_decode($coverage['options'], true);
+                if (empty($options['viber'])) {
+                    $errors[] = __('locale.campaigns.sms_not_covered', ['country' => $phone['country_code'], 'sms_type' => 'Viber']);
+                    continue;
+                }
+
                 $sendData['country_code'] = $phone['country_code'];
                 $sendData['recipient']    = $phone['recipient'];
                 $sendData['region_code']  = $phone['region_code'];
 
-                $data = $this->campaigns->quickSend($campaign, $sendData);
+                $response = $this->campaigns->quickSend($campaign, $sendData);
+                $result   = $response->getData();
 
-                if ($data->getData()->status === 'error') {
-                    $errors[] = $data->getData()->message;
-                } else if ($data->getData()->status === 'success') {
-                    $success[] = $data->getData()->message;
+                if ($result->status === 'error') {
+                    $errors[] = $result->message;
+                } else if ($result->status === 'success') {
+                    $success[] = $result->message;
                 }
             }
 
             if ( ! empty($errors)) {
-                $errorMessage = implode(' ', $errors);
-
                 return redirect()->route('customer.viber.quick_send')->with([
                     'status'  => 'error',
-                    'message' => $errorMessage,
+                    'message' => implode(' ', $errors),
                 ]);
             }
 
-            $successMessage = implode(' ', $success);
-
             return redirect()->route('customer.reports.all')->with([
                 'status'  => 'info',
-                'message' => $successMessage,
+                'message' => implode(' ', $success),
             ]);
         }
 
@@ -2121,7 +2181,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('viber');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
 
@@ -2218,7 +2278,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('viber');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
             return view('customer.Campaigns.viberImport', $compactData);
@@ -2328,11 +2388,16 @@
                 ['name' => __('locale.menu.Quick Send')],
             ];
 
-            $sender_ids = Auth::user()->customer->getOption('sender_id_verification') === 'yes'
-                ? Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get()
-                : null;
+            $sender_ids = Senderid::where('user_id', auth()->user()->id)->where('status', 'active')->get();
 
-            $phone_numbers = PhoneNumbers::where('user_id', auth()->user()->id)->where('status', 'assigned')->get();
+            $phone_numbers = PhoneNumbers::where('user_id', auth()->id())
+                ->where('status', 'assigned')
+                ->get()
+                ->filter(function ($number) {
+                    $caps = json_decode($number->capabilities, true);
+
+                    return is_array($caps) && in_array('otp', $caps);
+                });
 
             $activeSubscription = Auth::user()->customer->activeSubscription();
             if ( ! $activeSubscription) {
@@ -2371,107 +2436,117 @@
          */
         public function postOTPQuickSend(Campaigns $campaign, OTPQuickSendRequest $request): RedirectResponse
         {
-            if (config('app.stage') == 'demo') {
-                return redirect()->route('customer.otp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Sorry! This option is not available in demo mode',
-                ]);
+            if (config('app.stage') === 'demo') {
+                return $this->quickSendError('otp', 'Sorry! This option is not available in demo mode');
             }
 
-            $activeSubscription = Auth::user()->customer->activeSubscription();
-            if ($activeSubscription) {
-                $plan = Plan::where('status', true)->find($activeSubscription->plan_id);
-                if ( ! $plan) {
-                    return redirect()->route('customer.otp.quick_send')->with([
-                        'status'  => 'error',
-                        'message' => 'Purchased plan is not active. Please contact support team.',
-                    ]);
+            $user               = Auth::user();
+            $customer           = $user->customer;
+            $activeSubscription = $customer->activeSubscription();
+
+            if ( ! $activeSubscription) {
+                return $this->quickSendError('otp', __('locale.customer.no_active_subscription'));
+            }
+
+            $plan = Plan::where('id', $activeSubscription->plan_id)
+                ->where('status', true)
+                ->first();
+
+            if ( ! $plan) {
+                return $this->quickSendError('otp', __('locale.customer.no_active_subscription'));
+            }
+
+            if (config('app.trai_dlt') && $plan->is_dlt) {
+                if (empty($request->input('dlt_template_id'))) {
+                    return $this->quickSendError('otp', 'The DLT Template ID is mandatory. Kindly reach out to the system administrator for further assistance');
                 }
-            }
 
-            if (config('app.trai_dlt') && $activeSubscription->plan->is_dlt && $request->input('dlt_template_id') == null) {
-                return redirect()->route('customer.otp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'DLT Template id is required',
-                ]);
+                if (empty($user->dlt_entity_id)) {
+                    return $this->quickSendError('otp', 'The DLT Entity ID is mandatory. Kindly reach out to the system administrator for further assistance');
+                }
             }
 
             $recipients = $this->getRecipients($request);
 
-            if ($recipients->count() < 1) {
-                return redirect()->route('customer.otp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => __('locale.campaigns.at_least_one_number'),
-                ]);
+            if ($recipients->isEmpty()) {
+                return $this->quickSendError('otp', __('locale.campaigns.at_least_one_number'));
             }
 
             if ($recipients->count() > 100) {
-                return redirect()->route('customer.otp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'You cannot send more than 100 SMS in a single request.',
-                ]);
+                return $this->quickSendError('otp', __('locale.campaigns.too_many_numbers'));
             }
 
             $sendData = $request->except('_token', 'recipients', 'delimiter');
 
+            // Validate sending server
+            $sendingServersExist = CustomerBasedSendingServer::where('user_id', $user->id)
+                ->where('status', 1)
+                ->exists();
+
+            if ($sendingServersExist && ! $request->has('sending_server')) {
+                return $this->quickSendError('otp', 'Please select your sending server');
+            }
+
+            $validation = $this->campaigns->checkQuickSendValidation($sendData);
+            $validated  = $validation->getData();
+
+            if ($validated->status === 'error') {
+                return $this->quickSendError($validated->message);
+            }
+
+            // Setup sendData with validated results
+            $sendData['sender_id'] = $validated->sender_id;
+            $sendData['sms_type']  = $validated->sms_type;
+            $sendData['user']      = User::find($validated->user_id);
 
             $errors  = [];
             $success = [];
 
-
-            $sendingServers = CustomerBasedSendingServer::where('user_id', auth()->user()->id)->where('status', 1)->count();
-
-            if ($sendingServers && ! isset($request->sending_server)) {
-                return redirect()->route('customer.otp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => 'Please select your sending server',
-                ]);
-            }
-
-            $validateData = $this->campaigns->checkQuickSendValidation($sendData);
-
-            if ($validateData->getData()->status == 'error') {
-                return redirect()->route('customer.otp.quick_send')->with([
-                    'status'  => 'error',
-                    'message' => $validateData->getData()->message,
-                ]);
-            }
-
-            $sendData['sender_id'] = $validateData->getData()->sender_id;
-            $sendData['sms_type']  = $validateData->getData()->sms_type;
-            $sendData['user']      = User::find($validateData->getData()->user_id);
-
-
             foreach ($recipients as $recipient) {
+                $phone = $this->getPhoneNumber($recipient, $request->input('country_code'));
 
-                $phone                    = $this->getPhoneNumber($recipient, $request->input('country_code'));
+                if ( ! is_array($phone)) {
+                    $errors[] = $phone;
+                    continue;
+                }
+
+                $coverage = $plan->plansCoverageCountries->firstWhere('country_id', $phone['country_id']);
+                if ( ! $coverage) {
+                    $errors[] = __('locale.campaigns.country_not_covered', ['country' => $phone['country_code']]);
+                    continue;
+                }
+
+                $options = json_decode($coverage['options'], true);
+                if (empty($options['otp'])) {
+                    $errors[] = __('locale.campaigns.sms_not_covered', ['country' => $phone['country_code'], 'sms_type' => 'OTP']);
+                    continue;
+                }
+
                 $sendData['country_code'] = $phone['country_code'];
                 $sendData['recipient']    = $phone['recipient'];
                 $sendData['region_code']  = $phone['region_code'];
 
-                $data = $this->campaigns->quickSend($campaign, $sendData);
+                $result  = $this->campaigns->quickSend($campaign, $sendData);
+                $status  = $result->getData()->status;
+                $message = $result->getData()->message;
 
-                if ($data->getData()->status === 'error') {
-                    $errors[] = $data->getData()->message;
-                } else if ($data->getData()->status === 'success' || $data->getData()->status === 'info') {
-                    $success[] = $data->getData()->message;
+                if ($status === 'error') {
+                    $errors[] = $message;
+                } else if (in_array($status, ['success', 'info'])) {
+                    $success[] = $message;
                 }
             }
 
             if ( ! empty($errors)) {
-                $errorMessage = implode(' ', $errors);
-
                 return redirect()->route('customer.otp.quick_send')->with([
                     'status'  => 'error',
-                    'message' => $errorMessage,
+                    'message' => implode(' ', $errors),
                 ]);
             }
 
-            $successMessage = implode(' ', $success);
-
             return redirect()->route('customer.reports.all')->with([
                 'status'  => 'info',
-                'message' => $successMessage,
+                'message' => implode(' ', $success),
             ]);
         }
 
@@ -2503,7 +2578,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('otp');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
 
@@ -2556,6 +2631,12 @@
                 ]);
             }
 
+            if (config('app.trai_dlt') && $activeSubscription->plan->is_dlt && Auth::user()->dlt_entity_id == null) {
+                return redirect()->route('customer.otp.campaign_builder')->with([
+                    'status'  => 'error',
+                    'message' => 'The DLT Entity ID is mandatory. Kindly reach out to the system administrator for further assistance',
+                ]);
+            }
 
             $data = $this->campaigns->campaignBuilder($campaign, $request->except('_token'));
 
@@ -2609,7 +2690,7 @@
             }
 
 
-            $compactData                = $this->getCampaignBuilderData();
+            $compactData                = $this->getCampaignBuilderData('otp');
             $compactData['breadcrumbs'] = $breadcrumbs;
 
             return view('customer.Campaigns.otpImport', $compactData);
@@ -2731,6 +2812,72 @@
                 'contactFields' => $tags,
             ]);
 
+        }
+
+        /**
+         * DRY error redirect helper for quick send
+         */
+        private function quickSendError(string $type, string $message): RedirectResponse
+        {
+            return redirect()->route("customer.{$type}.quick_send")->with([
+                'status'  => 'error',
+                'message' => $message,
+            ]);
+        }
+
+
+        public function generateAIMessage(GenerateAIMessageRequest $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ], 503);
+            }
+
+            $prompt = "Generate a concise SMS message with a {$request->tone} tone for the following audience: {$request->audience}. Goal: {$request->goal}. Limit to 160 characters.";
+
+            $openAi = OpenAI::client(config('services.openai.api_key'));
+
+            try {
+
+                $result = $openAi->chat()->create([
+                    'model'    => config('services.openai.model'),
+                    'messages' => [
+                        ['role' => config('services.openai.role'), 'content' => $prompt],
+                    ],
+                ]);
+
+                $message = trim($result->choices[0]->message->content ?? '');
+
+                return response()->json([
+                    'success' => true,
+                    'message' => $message,
+                ]);
+
+            } catch (Exception $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 500);
+            }
+
+        }
+
+        public function searchSenderIDs(Request $request)
+        {
+
+            $query = $request->get('term', '');
+
+            $results = Senderid::where('sender_id', 'LIKE', "%{$query}%")
+                ->where('status', 'active')
+                ->where('user_id', auth()->user()->id)
+                ->limit(20)
+                ->pluck('sender_id')
+                ->map(fn($id) => ['id' => $id, 'text' => $id]);
+
+            return response()->json(['results' => $results]);
         }
 
     }

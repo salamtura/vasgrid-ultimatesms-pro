@@ -1,5 +1,6 @@
 <?php namespace ArielMejiaDev\LarapexCharts\Tests;
 
+use ArielMejiaDev\LarapexCharts\LarapexChartsRouteServiceProvider;
 use Orchestra\Testbench\TestCase as TestbenchTestCase;
 use ArielMejiaDev\LarapexCharts\LarapexChartsServiceProvider;
 
@@ -11,7 +12,7 @@ class TestCase extends TestbenchTestCase
      * @param [type] $app
      * @return void
      */
-    protected function getEnvironmentSetUp($app): void
+    protected function getEnvironmentSetUp($app)
     {
         $app['config']->set('database.default', 'testing');
         $app['config']->set('database.connection.testing', [
@@ -21,7 +22,7 @@ class TestCase extends TestbenchTestCase
     }
 
     // set providers to test the class
-    protected function getPackageProviders($app): array
+    protected function getPackageProviders($app)
     {
         return [
             LarapexChartsServiceProvider::class,
@@ -29,10 +30,10 @@ class TestCase extends TestbenchTestCase
     }
 
     // With this method I can use the facade instead of all class namespace
-    protected function getPackageAliases($app): array
+    protected function getPackageAliases($app)
     {
         return [
-            'LarapexChart' => \ArielMejiaDev\LarapexCharts\Facades\LarapexChart::class
+            'FirstPackage' => \ArielMejiaDev\LarapexCharts\Facades\LarapexChart::class
         ];
     }
 

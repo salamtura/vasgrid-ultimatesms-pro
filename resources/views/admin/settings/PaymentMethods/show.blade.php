@@ -65,6 +65,25 @@
                                     <p>{!!  __('locale.description.easypay', ['app_name' => config('app.name')]) !!}</p>
                                     @break
 
+                                @case(PaymentMethods::TYPE_COINPAYMENTS)
+                                    <p>Please add this URL on your Coinpayments <code>IPN_URL</code> settings
+                                        <code>{{ route('customer.callback.coinpayments.ipn') }}</code> to receive
+                                        payments notifications. </p>
+                                    @break
+
+                                @case(PaymentMethods::TYPE_NOWPAYMENTS)
+                                    <p>
+                                        To start using the <code>NOWPayments API</code>, follow these steps:
+                                        Sign up at
+                                        <a href="https://nowpayments.io/" target="_blank">https://nowpayments.io/</a>,
+                                        set your payout wallet, and generate both your <code>API Key</code> and <code>IPN
+                                            Secret Key</code>.
+                                        <strong>Important:</strong> The <code>IPN Secret Key</code> is only visible at
+                                        the time of creation.
+                                        Be sure to save it securely after it's generated.Finally, insert this callback url <code>{{ route('customer.callback.nowpayments.ipn') }}</code> on your <code>Webhook URL</code> field.
+                                    </p>
+                                    @break
+
                             @endswitch
 
                             <form class="form form-vertical"
@@ -1674,7 +1693,6 @@
                                                 </div>
                                             </div>
 
-
                                         @elseif($gateway->type == PaymentMethods::TYPE_MYFATOORAH)
 
                                             <div class="col-12">
@@ -1711,16 +1729,81 @@
 
                                             <div class="col-12">
                                                 <div class="mb-1">
-                                                    <label for="country_iso_code" class="form-label required">Country ISO Code</label>
+                                                    <label for="country_iso_code" class="form-label required">Country
+                                                        ISO Code</label>
                                                     <input type="text" id="country_iso_code" name="country_iso_code"
                                                            class="form-control"
-                                                           value="{{ $gateway->getOption('country_iso_code') }}" required>
+                                                           value="{{ $gateway->getOption('country_iso_code') }}"
+                                                           required>
                                                     @error('country_iso_code')
                                                     <div class="text-danger">
                                                         {{ $message }}
                                                     </div>
                                                     @enderror
-                                                    <p><small class="text-primary">Accepted value: KWT, SAU, ARE, QAT, BHR, OMN, JOD, or EGY.</small></p>
+                                                    <p><small class="text-primary">Accepted value: KWT, SAU, ARE, QAT,
+                                                            BHR, OMN, JOD, or EGY.</small></p>
+                                                </div>
+                                            </div>
+
+                                        @elseif($gateway->type == PaymentMethods::TYPE_NOWPAYMENTS)
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label for="payment_url" class="form-label required">Payment
+                                                        URL</label>
+                                                    <input type="url" id="payment_url" name="payment_url"
+                                                           class="form-control"
+                                                           value="{{ $gateway->getOption('payment_url') }}" required>
+                                                    @error('payment_url')
+                                                    <div class="text-danger">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label for="api_key" class="form-label required">API Key</label>
+                                                    <input type="text" id="api_key" name="api_key"
+                                                           class="form-control"
+                                                           value="{{ $gateway->getOption('api_key') }}" required>
+                                                    @error('api_key')
+                                                    <div class="text-danger">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label for="public_key" class="form-label required">Public
+                                                        Key</label>
+                                                    <input type="text" id="public_key" name="public_key"
+                                                           class="form-control"
+                                                           value="{{ $gateway->getOption('public_key') }}" required>
+                                                    @error('public_key')
+                                                    <div class="text-danger">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label for="ipn_secret_key" class="form-label required">IPN Secret
+                                                        Key</label>
+                                                    <input type="text" id="ipn_secret_key" name="ipn_secret_key"
+                                                           class="form-control"
+                                                           value="{{ $gateway->getOption('ipn_secret_key') }}" required>
+                                                    @error('ipn_secret_key')
+                                                    <div class="text-danger">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
                                                 </div>
                                             </div>
 

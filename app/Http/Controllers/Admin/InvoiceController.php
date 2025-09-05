@@ -117,7 +117,7 @@
                     $nestedData['created_at']    = Tool::customerDateTime($invoice->created_at);
                     $nestedData['type']          = strtoupper($invoice->type);
                     $nestedData['description']   = str_limit($invoice->description, 35);
-                    $nestedData['amount']        = Tool::format_price($invoice->amount, $invoice->currency->format);
+                    $nestedData['amount']        = Tool::format_price($invoice->total_amount, $invoice->currency->format);
                     $nestedData['status']        = $invoice->getStatus();
                     $nestedData['get_status']    = $invoice->status;
                     $nestedData['status_locale'] = __('locale.labels.approve');
@@ -293,7 +293,7 @@
 
 
                         $current                 = Carbon::now();
-                        $senderid->validity_date = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                        $senderid->validity_date = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                         $senderid->status        = 'active';
                         $senderid->save();
 
@@ -314,7 +314,7 @@
                         $number = PhoneNumbers::findByUid($data[1]);
 
                         $current               = Carbon::now();
-                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                         $number->status        = 'assigned';
                         $number->save();
 
@@ -333,7 +333,7 @@
                     case 'keyword':
                         $keyword                = Keywords::findByUid($data[1]);
                         $current                = Carbon::now();
-                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                         $keyword->status        = 'assigned';
                         $keyword->save();
 
@@ -370,17 +370,18 @@
                                 'send_warning' => false,
                             ]);
                             $subscription->options = json_encode($output);
+                            $subscription->plan_id = $plan->getBillableId();
                             $currentPeriodEndsAt   = $subscription->getPeriodEndsAt($subscription->current_period_ends_at);
 
                         } else {
                             $subscription           = new Subscription();
                             $subscription->user_id  = $user->id;
                             $subscription->start_at = Carbon::now();
-                            $currentPeriodEndsAt   = $subscription->getPeriodEndsAt(Carbon::now());
+                            $subscription->plan_id  = $plan->getBillableId();
+                            $currentPeriodEndsAt    = $subscription->getPeriodEndsAt(Carbon::now());
                         }
 
                         $subscription->status                 = Subscription::STATUS_ACTIVE;
-                        $subscription->plan_id                = $plan->getBillableId();
                         $subscription->end_period_last_days   = '10';
                         $subscription->current_period_ends_at = $currentPeriodEndsAt;
                         $subscription->end_at                 = null;
@@ -448,7 +449,7 @@
                                     'frequency_amount' => $plan->getOption('sender_id_frequency_amount'),
                                     'frequency_unit'   => $plan->getOption('sender_id_frequency_unit'),
                                     'currency_id'      => $plan->currency->id,
-                                    'validity_date'    => $current->add($plan->getOption('sender_id_frequency_unit'), $plan->getOption('sender_id_frequency_amount')),
+                                    'validity_date'    => $current->add($plan->getOption('sender_id_frequency_unit'), (int) $plan->getOption('sender_id_frequency_amount')),
                                     'payment_claimed'  => true,
                                     'user_id'          => $user->id,
                                 ]);

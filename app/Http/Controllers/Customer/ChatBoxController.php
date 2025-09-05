@@ -15,6 +15,7 @@
     use App\Models\PhoneNumbers;
     use App\Models\PlansCoverageCountries;
     use App\Models\SendingServer;
+    use App\Models\SpamWord;
     use App\Models\Templates;
     use App\Repositories\Contracts\CampaignRepository;
     use Carbon\Carbon;
@@ -28,6 +29,7 @@
     use Illuminate\Support\Facades\Auth;
     use libphonenumber\NumberParseException;
     use libphonenumber\PhoneNumberUtil;
+    use Throwable;
 
     class ChatBoxController extends Controller
     {
@@ -53,13 +55,12 @@
             $pageConfigs = [
                 'pageHeader'    => false,
                 'contentLayout' => 'content-left-sidebar',
-                'pageClass'     => 'chat-application',
+                'pageClass'     => 'chat-application font-small-3',
             ];
 
-            $chat_box = ChatBox::where('user_id', Auth::user()->id)
-                ->select('uid', 'id', 'to', 'from', 'updated_at', 'notification')
-                ->where('reply_by_customer', true)
-                ->take(100)
+            $pinnedChats = ChatBox::where('user_id', Auth::id())
+                ->where('pinned', true)
+                ->with(['chatBoxMessages', 'contact'])
                 ->orderBy('updated_at', 'desc')
                 ->get();
 
@@ -67,8 +68,8 @@
 
             return view('customer.ChatBox.index', [
                 'pageConfigs' => $pageConfigs,
-                'chat_box'    => $chat_box,
                 'templates'   => $templates,
+                'pinnedChats' => $pinnedChats,
             ]);
         }
 
@@ -118,7 +119,7 @@
         public function sent(Campaigns $campaign, SentRequest $request): RedirectResponse
         {
             if (config('app.stage') === 'demo') {
-                return redirect()->route('customer.chatbox.index')->with([
+                return redirect()->route('customer.chatbox.new')->with([
                     'status'  => 'error',
                     'message' => __('locale.demo_mode_not_available'),
                 ]);
@@ -129,7 +130,7 @@
             $sendingServers = CustomerBasedSendingServer::where('user_id', Auth::user()->id)->where('status', 1)->count();
 
             if ($sendingServers && ! isset($request->sending_server)) {
-                return redirect()->route('customer.chatbox.index')->with([
+                return redirect()->route('customer.chatbox.new')->with([
                     'status'  => 'error',
                     'message' => 'Please select your sending server',
                 ]);
@@ -144,7 +145,7 @@
             $country = Country::find($request->input('country_code'));
 
             if ( ! $country) {
-                return redirect()->route('customer.chatbox.index')->with([
+                return redirect()->route('customer.chatbox.new')->with([
                     'status'  => 'error',
                     'message' => "Permission to send an SMS has not been enabled for the region indicated by the 'To' number: " . $input['recipient'],
                 ]);
@@ -155,9 +156,9 @@
             $countryCode       = $phoneNumberObject->getCountryCode();
             $regionCode        = $phoneNumberUtil->getRegionCodeForNumber($phoneNumberObject);
 
-            if ( ! $phoneNumberUtil->isPossibleNumber($phoneNumberObject) || empty($countryCode) || empty($isoCode)) {
+            if ( ! $phoneNumberUtil->isPossibleNumber($phoneNumberObject) || empty($countryCode) || empty($regionCode)) {
 
-                return redirect()->route('customer.chatbox.index')->with([
+                return redirect()->route('customer.chatbox.new')->with([
                     'status'  => 'error',
                     'message' => __('locale.customer.invalid_phone_number', ['phone' => $country->country_code . $request->input('recipient')]),
                 ]);
@@ -169,6 +170,16 @@
                 $phone = '0' . preg_replace("/^$countryCode/", '', $phoneNumberObject->getNationalNumber());
             } else {
                 $phone = preg_replace("/^$countryCode/", '', $phoneNumberObject->getNationalNumber());
+            }
+
+            if ($user->customer->getOption('send_spam_message') == 'no') {
+                $spamWords = SpamWord::whereRaw("LOWER(?) LIKE CONCAT('%', LOWER(word), '%')", [$request->input('message')])->get();
+                if ($spamWords->isNotEmpty()) {
+                    return redirect()->route('customer.chatbox.new')->with([
+                        'status'  => 'error',
+                        'message' => 'Your message contains spam words.',
+                    ]);
+                }
             }
 
             $input['country_code'] = $countryCode;
@@ -191,7 +202,7 @@
             }
 
             if ( ! $coverage) {
-                return redirect()->route('customer.chatbox.index')->with([
+                return redirect()->route('customer.chatbox.new')->with([
                     'status'  => 'error',
                     'message' => 'Price Plan unavailable',
                 ]);
@@ -200,7 +211,7 @@
             $sendingServer = isset($$request->sending_server) ? SendingServer::find($request->sending_server) : $coverage->sendingServer;
 
             if ( ! $sendingServer) {
-                return redirect()->route('customer.chatbox.index')->with([
+                return redirect()->route('customer.chatbox.new')->with([
                     'status'  => 'error',
                     'message' => __('locale.campaigns.sending_server_not_available'),
                 ]);
@@ -209,7 +220,7 @@
             $db_sms_type = $sms_type == 'unicode' ? 'plain' : $sms_type;
 
             if ( ! $sendingServer->{$db_sms_type}) {
-                return redirect()->route('customer.chatbox.index')->with([
+                return redirect()->route('customer.chatbox.new')->with([
                     'status'  => 'error',
                     'message' => __('locale.sending_servers.sending_server_sms_capabilities', ['type' => strtoupper($db_sms_type)]),
                 ]);
@@ -229,7 +240,7 @@
                     ->first();
 
                 if ( ! $number) {
-                    return redirect()->route('customer.chatbox.index')->with([
+                    return redirect()->route('customer.chatbox.new')->with([
                         'status'  => 'error',
                         'message' => __('locale.sender_id.sender_id_invalid', ['sender_id' => $senderId]),
                     ]);
@@ -238,7 +249,7 @@
                 $capabilities = str_contains($number->capabilities, $capabilities_type);
 
                 if ( ! $capabilities) {
-                    return redirect()->route('customer.chatbox.index')->with([
+                    return redirect()->route('customer.chatbox.new')->with([
                         'status'  => 'error',
                         'message' => __('locale.sender_id.sender_id_sms_capabilities', ['sender_id' => $senderId, 'type' => $db_sms_type]),
                     ]);
@@ -259,7 +270,7 @@
                 ]);
             }
 
-            return redirect()->route('customer.chatbox.index')->with([
+            return redirect()->route('customer.chatbox.new')->with([
                 'status'  => 'error',
                 'message' => __('locale.exceptions.something_went_wrong'),
             ]);
@@ -279,12 +290,12 @@
 
             $data = ChatBoxMessage::where('box_id', $box->id)
                 ->orderBy('created_at')
-                ->select('message', 'send_by', 'media_url', 'box_id', 'created_at')
-                ->get(['message', 'send_by', 'media_url', 'box_id', 'created_at'])
+                ->select('message', 'direction', 'media_url', 'box_id', 'created_at')
+                ->get(['message', 'direction', 'media_url', 'box_id', 'created_at'])
                 ->toArray();
 
             $data = array_map(function ($message) use ($timezone) {
-                $message['created_at'] = Carbon::parse($message['created_at'])->timezone($timezone)->format(config('app.date_format') . ', g:i A');
+                $message['created_at'] = Carbon::parse($message['created_at'])->timezone($timezone)->format(config('app.date_format') . ', ' . config('app.time_format'));
 
                 return $message;
             }, $data);
@@ -294,6 +305,7 @@
             return response()->json([
                 'status' => 'success',
                 'data'   => $jsonData,
+                'pinned' => $box->pinned,
             ]);
 
         }
@@ -303,7 +315,7 @@
          */
         public function messagesWithNotification(ChatBox $box): JsonResponse
         {
-            $data = ChatBoxMessage::where('box_id', $box->id)->select('message', 'send_by', 'media_url', 'box_id', 'created_at')->latest()->first()->toJson();
+            $data = ChatBoxMessage::where('box_id', $box->id)->select('message', 'direction', 'media_url', 'box_id', 'created_at')->latest()->first()->toJson();
 
 
             return response()->json([
@@ -339,9 +351,19 @@
                 ]);
             }
 
-            $user = Auth::user();
-
+            $user      = Auth::user();
             $sender_id = $box->from;
+
+
+            if ($user->customer->getOption('send_spam_message') == 'no') {
+                $spamWords = SpamWord::whereRaw("LOWER(?) LIKE CONCAT('%', LOWER(word), '%')", [$request->input('message')])->get();
+                if ($spamWords->isNotEmpty()) {
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => 'Your message contains spam words.',
+                    ]);
+                }
+            }
 
 
             $input = [
@@ -352,6 +374,11 @@
                 'exist_c_code' => 'yes',
                 'user'         => $user,
             ];
+
+            if ($box->sending_server_id) {
+                $sending_server          = SendingServer::where('status', true)->find($box->sending_server_id);
+                $input['sending_server'] = $sending_server->id;
+            }
 
             if ($user->customer->getOption('sender_id_verification') == 'yes') {
 
@@ -474,6 +501,66 @@
             return response()->json([
                 'status'  => 'error',
                 'message' => __('locale.exceptions.something_went_wrong'),
+            ]);
+        }
+
+        /**
+         * @throws Throwable
+         */
+        public function loadChatUsers(Request $request)
+        {
+            $filter = $request->get('filter', 'recents');
+            $search = $request->get('search', '');
+            $page   = $request->get('page', 1);
+
+// Start the base query
+            $query = ChatBox::where('user_id', Auth::id())->where('pinned', false);
+
+// Apply the filter using switch
+            switch ($filter) {
+                case 'unread':
+                    $query->where('notification', '!=', 0);
+                    break;
+                case 'read':
+                    $query->where('notification', 0);
+                    break;
+                case 'recents':
+                    $query->orderBy('updated_at', 'desc');
+                    break;
+                // 'all' case or any other value does not modify the query
+            }
+
+// Apply the search if provided
+            if ( ! empty($search)) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('from', 'LIKE', "%{$search}%")
+                        ->orWhere('to', 'LIKE', "%{$search}%");
+                });
+            }
+
+            $query->with(['chatBoxMessages', 'contact']);
+
+
+// Paginate the results, limiting to 10 per page
+            $chat_box = $query->paginate(10, ['*'], 'page', $page);
+
+
+            return view('customer.ChatBox.partials._chat_list', compact('chat_box'))->render();
+        }
+
+
+        /**
+         * add to blacklist
+         */
+        public function pin(ChatBox $box): JsonResponse
+        {
+            $box->update([
+                'pinned' => ! $box->pinned,
+            ]);
+
+            return response()->json([
+                'status'  => 'success',
+                'message' => __('locale.labels.added_to_pinned'),
             ]);
         }
 

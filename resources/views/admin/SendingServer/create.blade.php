@@ -4,6 +4,28 @@
 @section('title', $server['name'])
 
 
+@section('vendor-style')
+    <!-- vendor css files -->
+    <link rel="stylesheet" href="{{ asset(mix('vendors/css/forms/select/select2.min.css')) }}">
+@endsection
+
+@section('page-style')
+
+    <style>
+        .customized_select2 .select2-selection--multiple {
+            border-left: 0;
+            border-radius: 0 4px 4px 0;
+            min-height: calc(1.5em + 0.75rem + 7px) !important;
+
+        }
+
+        .input-group > :not(:first-child):not(.dropdown-menu):not(.valid-tooltip):not(.valid-feedback):not(.invalid-tooltip):not(.invalid-feedback) {
+            width: calc(100% - 60px);
+        }
+    </style>
+
+@endsection
+
 @section('content')
     <!-- Basic Vertical form layout section start -->
     <section id="basic-vertical-layouts">
@@ -163,6 +185,11 @@
                                             <code>{{ route('inbound.teleapi') }}</code></p>
                                         @break
 
+                                    @case(SendingServer::TYPE_DIAFAAN)
+                                        <p>For Inbound Message Here is the Callback URL:
+                                            <code>{{ route('inbound.diafaan') }}</code></p>
+                                        @break
+
                                     @case(SendingServer::TYPE_NIMBUZ)
                                         <p> {!! __('locale.description.nimbuz', ['dlr_url' => route('dlr.nimbuz')]) !!}
                                             .</p>
@@ -217,9 +244,27 @@
                                         @break
 
 
+                                    @case(SendingServer::TYPE_D7NETWORKS)
+                                        <p> To Receive Inbound Message please login with your D7Networks portal and
+                                            follow this step <a
+                                                    href="https://d7networks.com/docs/SMS/Receive-MO-Postback/"
+                                                    target="_blank">Receiving Incoming SMS (MO/2Way)</a> Finally insert
+                                            this url:
+                                            <code> {{ route('inbound.d7networks') }}</code> on your <code>Inbound
+                                                Settings -> Webhook</code> field. For Delivery reports please insert
+                                            this url: <code> {{ route('dlr.d7networks') }}</code> on your <code>Settings
+                                                -> Reports</code> field</p>
+                                        @break
+
+
                                     @case(SendingServer::TYPE_800COM)
                                         <p>For Inbound Message Here is the Callback URL:
                                             <code>{{ route('inbound.800com') }}</code></p>
+                                        @break
+
+                                    @case(SendingServer::TYPE_EASYSMSXYZ)
+                                        <p>For Inbound Message Here is the Callback URL:
+                                            <code>{{ route('inbound.smsgateway') }}</code></p>
                                         @break
 
                                     @case('BurstSMS')
@@ -232,7 +277,73 @@
                                             <code>{{ route('inbound.sinch') }}</code></p>
                                         @break
 
+                                    @case(SendingServer::TYPE_NOBELSMS)
+                                        <p>Login with your nobelSMS portal then click on <code>API Connections</code>
+                                            Then click on <code>Add Connection</code> option. After that, insert your
+                                            connection name, IP Address, Currency and Click Save. Finally, insert your
+                                            <code>Username</code> and <code>Password</code> to Ultimate SMS.</p>
+                                        @break
+
+
+                                    @case('Ejoin')
+                                        <p>For Inbound Message Here is the Callback URL:
+                                            <code>{{ route('inbound.ejoin') }}</code></p>
+                                        @break
+
+
+                                    @case(SendingServer::TYPE_TXTRIA)
+                                        <p>Create a new TxTRIA account <a href="https://txtria.com/console/contact"
+                                                                          target="_blank">here</a>, or sign into <a
+                                                    href="https://txtria.com/console/login" target="_blank">an existing
+                                                TxTRIA account</a>. After logging in to the TxTRIA console, please
+                                            navigate to <code>Account -> API Credentials</code> menu where you will see
+                                            <code>SYS ID</code> and <code>Auth Token</code>. Copy this information and
+                                            paste it into {{config('app.name')}}. For <code>Two Way</code> setup, log in
+                                            to your TxTRIA console and click <code>My Phone Numbers > Manage >
+                                                Config</code>. Then insert the following URL into the Webhook URL field:
+                                            <code>{{route('inbound.txtria')}}</code>. Finally, click the <code>Save
+                                                Now</code> button.</p>
+                                        @break
+
+                                    @case(SendingServer::TYPE_CLICKSEND)
+                                        <p>To set up {{config('app.name')}} settings with ClickSend, create a new
+                                            account <a href="https://dashboard.clicksend.com/signup" target="_blank">here</a>,
+                                            or log into your <a href="https://dashboard.clicksend.com/login"
+                                                                target="_blank">existing ClickSend account</a>. After
+                                            logging in, go to <code>My Profile -> Messaging Settings</code> or directly
+                                            access the <a
+                                                    href="https://dashboard.clicksend.com/messaging-settings/sms/inbound-sms"
+                                                    target="_blank">Inbound Settings</a>. In the <code>SMS & MMS</code>
+                                            section, open the <code>Inbound Rules</code> tab and click <code>Add New
+                                                Rule</code>. Name the rule, e.g., <code>Ultimate SMS Inbound SMS</code>,
+                                            and select your <code>Dedicated Number</code>. Finally, select
+                                            <code>URL</code> from <code>Action</code> dropdown and insert the following
+                                            URL into the URL field: <code>{{route('inbound.clicksend')}}</code> and
+                                            Click <code>Add</code> to save your rule.</p>
+                                        @break
+
+                                    @case(SendingServer::TYPE_CLOSUM)
+
+                                        <p>To register your DLR Webhook with Closum, log in to your Closum account at:
+                                            <code>Settings -> Application -> Integrations -> Webhooks</code> and insert
+                                            this url: <code> {{ route('dlr.closum') }}</code></p>
+                                        @break
+
+                                    @case(SendingServer::TYPE_TEXTGRID)
+                                        <p>For Inbound Message Here is the Callback URL:
+                                            <code>{{ route('inbound.textgrid') }}</code></p>
+                                        @break
+
                                 @endswitch
+
+
+                                @if(config('app.trai_dlt') == 1)
+                                    <p class="text-info text-uppercase fw-bolder">
+                                        <i data-feather="alert-triangle" class="align-middle"></i> <span
+                                                class="align-middle">Please be advised: It is imperative to allocate the <code> Entity ID</code> on a per-customer basis through the <code>customer management</code> interface.</span>
+                                    </p>
+                                @endif
+
 
                                 <div class="form-body">
                                     <div class="row">
@@ -249,7 +360,75 @@
                                             </div>
                                         </div>
 
-                                        @if( $server['settings'] != 'Twilio' && $server['settings'] != 'Zang' && $server['settings'] != 'Plivo' && $server['settings'] != 'PlivoPowerpack' && $server['settings'] != 'AmazonSNS' && $server['settings'] != 'TwilioCopilot' && $server['settings'] != SendingServer::TYPE_ULTRAMSG && $server['settings'] != SendingServer::TYPE_CLICKSEND)
+
+                                        @if($server['settings'] == SendingServer::TYPE_SOLUTIONS4MOBILES || $server['settings'] == SendingServer::TYPE_VERIFYSMSURWAY)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="auth_link">Auth/Login API
+                                                        URL</label>
+
+                                                    <input type="text"
+                                                           id="auth_link"
+                                                           class="form-control @error('auth_link') is-invalid @enderror"
+                                                           value="{{ $server['auth_link'] }}"
+                                                           name="auth_link"
+                                                           required>
+
+                                                    @error('auth_link')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        @if($server['settings'] == SendingServer::TYPE_UNITEL || $server['settings'] == SendingServer::TYPE_RUBSMSRU)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="auth_link">Auth URL</label>
+
+                                                    <input type="text"
+                                                           id="auth_link"
+                                                           class="form-control @error('auth_link') is-invalid @enderror"
+                                                           value="{{ $server['auth_link'] }}"
+                                                           name="auth_link"
+                                                           required>
+
+                                                    @error('auth_link')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        @if($server['settings'] == SendingServer::TYPE_MESSAGECENTRAL)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="auth_link">Token Generate
+                                                        URL</label>
+
+                                                    <input type="text"
+                                                           id="auth_link"
+                                                           class="form-control @error('auth_link') is-invalid @enderror"
+                                                           value="{{ $server['auth_link'] }}"
+                                                           name="auth_link"
+                                                           required>
+
+                                                    @error('auth_link')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
+
+
+                                        @if( $server['settings'] != 'Twilio' && $server['settings'] != 'Zang' && $server['settings'] != 'Plivo' && $server['settings'] != 'PlivoPowerpack' && $server['settings'] != 'AmazonSNS' && $server['settings'] != 'TwilioCopilot' && $server['settings'] != SendingServer::TYPE_ULTRAMSG && $server['settings'] != SendingServer::TYPE_CLICKSEND && $server['settings'] != SendingServer::TYPE_VERIFYSMSURWAY)
                                             <div class="col-12">
                                                 <div class="mb-1">
                                                     @if($server['settings'] == 'SignalWire')
@@ -321,14 +500,39 @@
                                             </div>
                                         @endif
 
+                                        @if($server['settings'] == SendingServer::TYPE_EBULKSMS)
+                                            <div class="col-12">
+                                                <div class="mb-1">
 
-                                        @if($server['settings'] == SendingServer::TYPE_MSG91 || $server['settings'] == SendingServer::TYPE_VOICEANDTEXT || $server['settings'] == SendingServer::TYPE_SMSURWAY || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS)
+                                                    <label class="form-label required" for="whatsapp_api_link">WhatsApp
+                                                        API
+                                                        Link</label>
+
+                                                    <input type="text"
+                                                           id="whatsapp_api_link"
+                                                           class="form-control @error('whatsapp_api_link') is-invalid @enderror"
+                                                           value="{{ $server['whatsapp_api_link'] }}"
+                                                           name="whatsapp_api_link"
+                                                           required>
+
+                                                    @error('whatsapp_api_link')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        @if($server['settings'] == SendingServer::TYPE_MSG91 || $server['settings'] == SendingServer::TYPE_VOICEANDTEXT || $server['settings'] == SendingServer::TYPE_SMSURWAY || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS || $server['settings'] == SendingServer::TYPE_TURKEYSMS|| $server['settings'] == SendingServer::TYPE_VERIFYSMSURWAY)
                                             <div class="col-12">
                                                 <div class="mb-1">
                                                     @if($server['settings'] == SendingServer::TYPE_SMSURWAY)
-                                                        <label class="form-label required" for="otp_api_link">API Link</label>
+                                                        <label class="form-label required" for="otp_api_link">API
+                                                            Link</label>
                                                     @else
-                                                        <label class="form-label required" for="otp_api_link">OTP API Link</label>
+                                                        <label class="form-label required" for="otp_api_link">OTP API
+                                                            Link</label>
                                                     @endif
 
                                                     <input type="text"
@@ -366,7 +570,7 @@
                                             </div>
                                         @endif
 
-                                        @if($server['settings'] == 'Plivo' || $server['settings'] == 'PlivoPowerpack'  || $server['settings'] == 'KarixIO' )
+                                        @if($server['settings'] == 'Plivo' || $server['settings'] == 'PlivoPowerpack'  || $server['settings'] == 'KarixIO'  || $server['settings'] == SendingServer::TYPE_SMSHUBAO)
                                             <div class="col-12">
                                                 <div class="mb-1">
                                                     <label class="form-label required" for="auth_id">Auth ID</label>
@@ -382,7 +586,7 @@
                                             </div>
                                         @endif
 
-                                        @if($server['settings'] == SendingServer::TYPE_VIBER || $server['settings'] == SendingServer::TYPE_TEXTGRID || $server['settings'] == SendingServer::TYPE_SMSDENVER)
+                                        @if($server['settings'] == SendingServer::TYPE_VIBER || $server['settings'] == SendingServer::TYPE_TEXTGRID || $server['settings'] == SendingServer::TYPE_SMSDENVER || $server['settings'] == SendingServer::TYPE_SMSCOUNTRY)
                                             <div class="col-12">
                                                 <div class="mb-1">
                                                     <label class="form-label required" for="auth_token">Auth
@@ -559,7 +763,7 @@
                                             </div>
                                         @endif
 
-                                        @if($server['settings'] == 'ClickatellTouch' || $server['settings'] == 'ClickatellCentral' || $server['settings'] == 'TextLocal' || $server['settings'] == 'Vonage' || $server['settings'] == 'Tyntec' || $server['settings'] == 'Telnyx' || $server['settings'] == 'TelnyxNumberPool' || $server['settings'] == 'Infobip' || $server['settings'] == 'BroadcasterMobile' || $server['settings'] == 'BeemAfrica' || $server['settings'] == 'ElitBuzzBD' || $server['settings'] == 'HablameV2' || $server['settings'] == 'ZamtelCoZm' || $server['settings'] == 'CellCast' || $server['settings'] == 'AfricasTalking' || $server['settings'] == 'SpoofSend' || $server['settings'] == 'AlhajSms' || $server['settings'] == 'SendroidUltimate' || $server['settings'] == 'RealSMS' || $server['settings'] == 'LTR' || $server['settings'] == 'SmartVision' || $server['settings'] == 'ZipComIo' || $server['settings'] == 'FloatSMS' || $server['settings'] == 'EasySmsXyz' || $server['settings'] == 'Sozuri' || $server['settings'] == 'ExpertTexting' || $server['settings'] == 'Gateway360' || $server['settings'] == 'GlobalSMSCN' || $server['settings'] == 'AjuraTech' || $server['settings'] == 'MOOVCI' || $server['settings'] == 'CamooCM' || $server['settings'] == 'BurstSMS' || $server['settings'] == 'FHMCloud' || $server['settings'] == 'SMSTO' || $server['settings'] == 'TextBelt' || $server['settings'] == 'IntelTele' || $server['settings'] == 'GatewaySa' || $server['settings'] == 'OnBuka' || $server['settings'] == 'TeleSign' || $server['settings'] == 'MidasAppBr' || $server['settings'] ==  SendingServer::TYPE_DIGINTRA || $server['settings'] ==  SendingServer::TYPE_GUPSHUPIO || $server['settings'] ==  SendingServer::TYPE_GUPSHUPIOTEMPLATE || $server['settings'] ==  SendingServer::TYPE_SEMAPHORE || $server['settings'] ==  SendingServer::TYPE_IMARTGROUP || $server['settings'] ==  SendingServer::TYPE_TEXT_CALIBUR || $server['settings'] ==  SendingServer::TYPE_ARKESEL || $server['settings'] ==  SendingServer::TYPE_FAST2SMS || $server['settings'] ==  SendingServer::TYPE_OZONEDESK || $server['settings'] ==  SendingServer::TYPE_BULkSMS4BTC || $server['settings'] ==  SendingServer::TYPE_NIMBUZ || $server['settings'] ==  SendingServer::TYPE_MOBITECH || $server['settings'] ==  SendingServer::TYPE_HOSTPINNACLE || $server['settings'] ==  SendingServer::TYPE_LANKABELL || $server['settings'] ==  SendingServer::TYPE_FONOIP || $server['settings'] ==  SendingServer::TYPE_EBULKSMS || $server['settings'] ==  SendingServer::TYPE_CLICKSEND || $server['settings'] ==  SendingServer::TYPE_SMSMODE || $server['settings'] ==  SendingServer::TYPE_GLINTSMS || $server['settings'] ==  SendingServer::TYPE_SMSHTTPREVE || $server['settings'] ==  SendingServer::TYPE_REALSMS || $server['settings'] ==  SendingServer::TYPE_TERMII || $server['settings'] ==  SendingServer::TYPE_VOXIMPLANT || $server['settings'] ==  SendingServer::TYPE_PMCSMS || $server['settings'] ==  SendingServer::TYPE_INTERAKT || $server['settings'] ==  SendingServer::TYPE_JUICYSIMS || $server['settings'] ==  SendingServer::TYPE_BSGWORLD || $server['settings'] ==  SendingServer::TYPE_SNAPISMS || $server['settings'] ==  SendingServer::TYPE_MOCEANAPI || $server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['settings'] == SendingServer::TYPE_AUDIENCEONE || $server['settings'] == SendingServer::TYPE_SMSAERO || $server['settings'] == SendingServer::TYPE_MASCOM || $server['settings'] == SendingServer::TYPE_360DIALOG || $server['settings'] == SendingServer::TYPE_MOVIDER || $server['settings'] == SendingServer::TYPE_4JAWALY || $server['settings'] == SendingServer::TYPE_SLEENGSHORT || $server['settings'] == SendingServer::TYPE_EMISRI || $server['settings'] == SendingServer::TYPE_MSEGAT || $server['settings'] == SendingServer::TYPE_SMSLIVE247 || $server['settings'] == SendingServer::TYPE_TEXTBEE || $server['settings'] == SendingServer::TYPE_AFFILIATESMS || $server['settings'] == SendingServer::TYPE_SMSEEDGE)
+                                        @if($server['settings'] == 'ClickatellTouch' || $server['settings'] == 'ClickatellCentral' || $server['settings'] == 'TextLocal' || $server['settings'] == 'Vonage' || $server['settings'] == 'Tyntec' || $server['settings'] == 'Telnyx' || $server['settings'] == 'TelnyxNumberPool' || $server['settings'] == 'Infobip' || $server['settings'] == 'BroadcasterMobile' || $server['settings'] == 'BeemAfrica' || $server['settings'] == 'ElitBuzzBD' || $server['settings'] == 'HablameV2' || $server['settings'] == 'ZamtelCoZm' || $server['settings'] == 'CellCast' || $server['settings'] == 'AfricasTalking' || $server['settings'] == 'SpoofSend' || $server['settings'] == 'AlhajSms' || $server['settings'] == 'SendroidUltimate' || $server['settings'] == 'RealSMS' || $server['settings'] == 'LTR' || $server['settings'] == 'SmartVision' || $server['settings'] == 'ZipComIo' || $server['settings'] == 'FloatSMS' || $server['settings'] == SendingServer::TYPE_EASYSMSXYZ || $server['settings'] == 'Sozuri' || $server['settings'] == 'ExpertTexting' || $server['settings'] == 'Gateway360' || $server['settings'] == 'GlobalSMSCN' || $server['settings'] == 'AjuraTech' || $server['settings'] == 'MOOVCI' || $server['settings'] == 'CamooCM' || $server['settings'] == 'BurstSMS' || $server['settings'] == 'FHMCloud' || $server['settings'] == 'SMSTO' || $server['settings'] == 'TextBelt' || $server['settings'] == 'IntelTele' || $server['settings'] == 'GatewaySa' || $server['settings'] == 'OnBuka' || $server['settings'] == 'TeleSign' || $server['settings'] == 'MidasAppBr' || $server['settings'] ==  SendingServer::TYPE_DIGINTRA || $server['settings'] ==  SendingServer::TYPE_GUPSHUPIO || $server['settings'] ==  SendingServer::TYPE_GUPSHUPIOTEMPLATE || $server['settings'] ==  SendingServer::TYPE_SEMAPHORE || $server['settings'] ==  SendingServer::TYPE_IMARTGROUP || $server['settings'] ==  SendingServer::TYPE_TEXT_CALIBUR || $server['settings'] ==  SendingServer::TYPE_ARKESEL || $server['settings'] ==  SendingServer::TYPE_FAST2SMS || $server['settings'] ==  SendingServer::TYPE_OZONEDESK || $server['settings'] ==  SendingServer::TYPE_BULkSMS4BTC || $server['settings'] ==  SendingServer::TYPE_NIMBUZ || $server['settings'] ==  SendingServer::TYPE_MOBITECH || $server['settings'] ==  SendingServer::TYPE_HOSTPINNACLE || $server['settings'] ==  SendingServer::TYPE_LANKABELL || $server['settings'] ==  SendingServer::TYPE_FONOIP || $server['settings'] ==  SendingServer::TYPE_EBULKSMS || $server['settings'] ==  SendingServer::TYPE_CLICKSEND || $server['settings'] ==  SendingServer::TYPE_SMSMODE || $server['settings'] ==  SendingServer::TYPE_GLINTSMS || $server['settings'] ==  SendingServer::TYPE_SMSHTTPREVE || $server['settings'] ==  SendingServer::TYPE_REALSMS || $server['settings'] ==  SendingServer::TYPE_TERMII || $server['settings'] ==  SendingServer::TYPE_VOXIMPLANT || $server['settings'] ==  SendingServer::TYPE_PMCSMS || $server['settings'] ==  SendingServer::TYPE_INTERAKT || $server['settings'] ==  SendingServer::TYPE_JUICYSIMS || $server['settings'] ==  SendingServer::TYPE_BSGWORLD || $server['settings'] ==  SendingServer::TYPE_SNAPISMS || $server['settings'] ==  SendingServer::TYPE_MOCEANAPI || $server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['settings'] == SendingServer::TYPE_AUDIENCEONE || $server['settings'] == SendingServer::TYPE_SMSAERO || $server['settings'] == SendingServer::TYPE_MASCOM || $server['settings'] == SendingServer::TYPE_360DIALOG || $server['settings'] == SendingServer::TYPE_MOVIDER || $server['settings'] == SendingServer::TYPE_4JAWALY || $server['settings'] == SendingServer::TYPE_SLEENGSHORT || $server['settings'] == SendingServer::TYPE_EMISRI || $server['settings'] == SendingServer::TYPE_MSEGAT || $server['settings'] == SendingServer::TYPE_SMSLIVE247 || $server['settings'] == SendingServer::TYPE_TEXTBEE || $server['settings'] == SendingServer::TYPE_AFFILIATESMS || $server['settings'] == SendingServer::TYPE_SMSEEDGE || $server['settings'] == SendingServer::TYPE_SEVENIO || $server['settings'] == SendingServer::TYPE_MNOTIFY || $server['settings'] == SendingServer::TYPE_SMSWORLDPRO || $server['settings'] == SendingServer::TYPE_UNITEL || $server['settings'] == SendingServer::TYPE_TURKEYSMS || $server['settings'] == SendingServer::TYPE_TEXTBACK || $server['settings'] == SendingServer::TYPE_TEXTHUB || $server['settings'] == SendingServer::TYPE_DECISIONTELECOM || $server['settings'] == SendingServer::TYPE_CLOSUM)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -624,7 +828,7 @@
                                             </div>
                                         @endif
 
-                                        @if($server['settings'] == 'Vonage' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'BeemAfrica' || $server['settings'] == 'Skyetel' || $server['settings'] == 'ExpertTexting' || $server['settings'] == 'GlobalSMSCN' || $server['settings'] == 'LifetimeSMS' || $server['settings'] == 'CamooCM' || $server['settings'] == 'BurstSMS' || $server['settings'] == 'OnBuka' || $server['settings'] == SendingServer::TYPE_MOVIDER || $server['settings'] == SendingServer::TYPE_ZENDER || $server['settings'] == SendingServer::TYPE_4JAWALY)
+                                        @if($server['settings'] == 'Vonage' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'BeemAfrica' || $server['settings'] == 'Skyetel' || $server['settings'] == 'ExpertTexting' || $server['settings'] == 'GlobalSMSCN' || $server['settings'] == 'LifetimeSMS' || $server['settings'] == 'CamooCM' || $server['settings'] == 'BurstSMS' || $server['settings'] == 'OnBuka' || $server['settings'] == SendingServer::TYPE_MOVIDER || $server['settings'] == SendingServer::TYPE_ZENDER || $server['settings'] == SendingServer::TYPE_4JAWALY || $server['settings'] == SendingServer::TYPE_UNITEL)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -707,7 +911,7 @@
 
                                         @endif
 
-                                        @if($server['settings'] == 'msg91' || $server['settings'] == 'CyberGateLK' || $server['settings'] == SendingServer::TYPE_ROUNDSMS || $server['settings'] == SendingServer::TYPE_ALLMYSMS || $server['settings'] == SendingServer::TYPE_MSG91)
+                                        @if($server['settings'] == 'msg91' || $server['settings'] == 'CyberGateLK' || $server['settings'] == SendingServer::TYPE_ROUNDSMS || $server['settings'] == SendingServer::TYPE_ALLMYSMS || $server['settings'] == SendingServer::TYPE_MSG91 || $server['settings'] == SendingServer::TYPE_SMSCOUNTRY)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -1098,7 +1302,7 @@
                                             </div>
                                         @endif
 
-                                        @if($server['settings'] == 'TeleSign')
+                                        @if($server['settings'] == 'TeleSign' || $server['settings'] == SendingServer::TYPE_MESSAGECENTRAL)
                                             <div class="col-12">
                                                 <div class="mb-1">
                                                     <label class="form-label required" for="c1">Customer ID</label>
@@ -1106,6 +1310,97 @@
                                                            class="form-control @error('c1') is-invalid @enderror"
                                                            value="{{ $server['c1'] }}" name="c1" required>
                                                     @error('c1')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        @if($server['settings'] == SendingServer::TYPE_MESSAGECENTRAL)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="c2">Email</label>
+                                                    <input type="text" id="c2"
+                                                           class="form-control @error('c2') is-invalid @enderror"
+                                                           value="{{ $server['c2'] }}" name="c2" required>
+                                                    @error('c2')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="password">Password</label>
+                                                    <input type="text" id="password"
+                                                           class="form-control @error('password') is-invalid @enderror"
+                                                           value="{{ $server['password'] }}" name="password" required>
+                                                    @error('password')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        @if($server['settings'] == SendingServer::TYPE_PHDSMS)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="c1">SP ID</label>
+                                                    <input type="text" id="c1"
+                                                           class="form-control @error('c1') is-invalid @enderror"
+                                                           value="{{ $server['c1'] }}" name="c1" required>
+                                                    @error('c1')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="password">Password</label>
+                                                    <input type="text" id="password"
+                                                           class="form-control @error('password') is-invalid @enderror"
+                                                           value="{{ $server['password'] }}" name="password" required>
+                                                    @error('password')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                        @endif
+
+                                        @if($server['settings'] == SendingServer::TYPE_MESSAGECENTRAL)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="c2">Email</label>
+                                                    <input type="text" id="c2"
+                                                           class="form-control @error('c2') is-invalid @enderror"
+                                                           value="{{ $server['c2'] }}" name="c2" required>
+                                                    @error('c2')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="password">Password</label>
+                                                    <input type="text" id="password"
+                                                           class="form-control @error('password') is-invalid @enderror"
+                                                           value="{{ $server['password'] }}" name="password" required>
+                                                    @error('password')
                                                     <div class="invalid-feedback">
                                                         {{ $message }}
                                                     </div>
@@ -1234,7 +1529,7 @@
                                         @endif
 
 
-                                        @if($server['settings'] == 'SmsGatewayMe' || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'SignalWire' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'BroadcasterMobile' || $server['settings'] == 'GreenWebBD' || $server['settings'] == 'HablameV2' || $server['settings'] == 'CaihCom'  || $server['settings'] == 'SpoofSend' || $server['settings'] == 'AlhajSms' || $server['settings'] == 'SendroidUltimate' || $server['settings'] == 'Sinch' || $server['settings'] == 'PitchWink' || $server['settings'] == 'MaisSMS' || $server['settings'] == 'BulkSMSNigeria' || $server['settings'] == 'SMSCloudCI' || $server['settings'] == 'LifetimeSMS' || $server['settings'] == 'PARATUS' || $server['settings'] == 'LeTexto' || $server['settings'] == 'Whatsender' || $server['settings'] == 'Gatewayapi' || $server['settings'] == 'SemySMS' || $server['settings'] == 'Xmsway' || $server['settings'] == 'Inteliquent' || $server['settings'] == 'BulkGate' || $server['settings'] == 'ClearComMX' || $server['settings'] == 'CyberGateLK' || $server['settings'] == 'SMSCrab' || $server['settings'] == SendingServer::TYPE_MAILJET || $server['settings'] == SendingServer::TYPE_SMSFRL || $server['settings'] == SendingServer::TYPE_GOSMSFUN || $server['settings'] == SendingServer::TYPE_D7NETWORKS || $server['settings'] == SendingServer::TYPE_SAVEWEBHOSTNET || $server['settings'] == SendingServer::TYPE_TELEAPI || $server['settings'] == SendingServer::TYPE_PICKYASSIST || $server['settings'] == SendingServer::TYPE_8x8 || $server['settings'] == SendingServer::TYPE_WAZONE || $server['settings'] == SendingServer::TYPE_MMSCONSOLE || $server['settings'] == SendingServer::TYPE_BMSGLOBAL || $server['settings'] == SendingServer::TYPE_DATAGIFTING || $server['settings'] == SendingServer::TYPE_SMSAPI || $server['settings'] == SendingServer::TYPE_SMSAPIONLINE || $server['settings'] == SendingServer::TYPE_WA2SALES || $server['settings'] == SendingServer::TYPE_ULTIMATESMS || $server['settings'] == SendingServer::TYPE_BLACKSMS || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS || $server['settings'] == SendingServer::TYPE_SIMPLETEXTING || $server['settings'] == SendingServer::TYPE_UIPSMS || $server['settings'] == SendingServer::TYPE_SLING || $server['settings'] == SendingServer::TYPE_EMISRI || $server['settings'] == SendingServer::TYPE_MOBILETEXTALERTS || $server['settings'] == SendingServer::TYPE_LABSMOBILE || $server['settings'] == SendingServer::TYPE_800COM || $server['settings'] == SendingServer::TYPE_PHONECOM || $server['settings'] == SendingServer::TYPE_TELUCOMAPIS || $server['settings'] == SendingServer::TYPE_NOTIFYRE)
+                                        @if($server['settings'] == 'SmsGatewayMe' || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'SignalWire' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'BroadcasterMobile' || $server['settings'] == 'GreenWebBD' || $server['settings'] == 'HablameV2' || $server['settings'] == 'CaihCom'  || $server['settings'] == 'SpoofSend' || $server['settings'] == 'AlhajSms' || $server['settings'] == 'SendroidUltimate' || $server['settings'] == 'Sinch' || $server['settings'] == 'PitchWink' || $server['settings'] == 'MaisSMS' || $server['settings'] == 'BulkSMSNigeria' || $server['settings'] == 'SMSCloudCI' || $server['settings'] == 'LifetimeSMS' || $server['settings'] == 'PARATUS' || $server['settings'] == 'LeTexto' || $server['settings'] == 'Whatsender' || $server['settings'] == 'Gatewayapi' || $server['settings'] == 'SemySMS' || $server['settings'] == 'Xmsway' || $server['settings'] == 'Inteliquent' || $server['settings'] == 'BulkGate' || $server['settings'] == 'ClearComMX' || $server['settings'] == 'CyberGateLK' || $server['settings'] == 'SMSCrab' || $server['settings'] == SendingServer::TYPE_MAILJET || $server['settings'] == SendingServer::TYPE_SMSFRL || $server['settings'] == SendingServer::TYPE_GOSMSFUN || $server['settings'] == SendingServer::TYPE_D7NETWORKS || $server['settings'] == SendingServer::TYPE_SAVEWEBHOSTNET || $server['settings'] == SendingServer::TYPE_TELEAPI || $server['settings'] == SendingServer::TYPE_PICKYASSIST || $server['settings'] == SendingServer::TYPE_8x8 || $server['settings'] == SendingServer::TYPE_WAZONE || $server['settings'] == SendingServer::TYPE_MMSCONSOLE || $server['settings'] == SendingServer::TYPE_BMSGLOBAL || $server['settings'] == SendingServer::TYPE_DATAGIFTING || $server['settings'] == SendingServer::TYPE_SMSAPI || $server['settings'] == SendingServer::TYPE_SMSAPIONLINE || $server['settings'] == SendingServer::TYPE_WA2SALES || $server['settings'] == SendingServer::TYPE_ULTIMATESMS || $server['settings'] == SendingServer::TYPE_BLACKSMS || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS || $server['settings'] == SendingServer::TYPE_SIMPLETEXTING || $server['settings'] == SendingServer::TYPE_UIPSMS || $server['settings'] == SendingServer::TYPE_SLING || $server['settings'] == SendingServer::TYPE_EMISRI || $server['settings'] == SendingServer::TYPE_MOBILETEXTALERTS || $server['settings'] == SendingServer::TYPE_LABSMOBILE || $server['settings'] == SendingServer::TYPE_800COM || $server['settings'] == SendingServer::TYPE_PHONECOM || $server['settings'] == SendingServer::TYPE_TELUCOMAPIS || $server['settings'] == SendingServer::TYPE_NOTIFYRE || $server['settings'] == SendingServer::TYPE_OURSMS || $server['settings'] == SendingServer::TYPE_SMSWORLDPRO || $server['settings'] == SendingServer::TYPE_OMBALA || $server['settings'] == SendingServer::TYPE_WHATAPICLOUD || $server['settings'] == SendingServer::TYPE_MOZESMS || $server['settings'] == SendingServer::TYPE_ANKAREXIO || $server['settings'] == SendingServer::TYPE_HOLLYRENEW)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -1439,7 +1734,7 @@
 
                                         @endif
 
-                                        @if($server['settings'] == 'SmsGatewayMe' || $server['settings'] == 'Whatsender' || $server['settings'] == 'SemySMS' || $server['settings'] == SendingServer::TYPE_TEXTBEE)
+                                        @if($server['settings'] == 'SmsGatewayMe' || $server['settings'] == 'Whatsender' || $server['settings'] == 'SemySMS' || $server['settings'] == SendingServer::TYPE_TEXTBEE || $server['settings'] == SendingServer::TYPE_EASYSMSXYZ)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -1457,7 +1752,7 @@
 
                                         @endif
 
-                                        @if($server['settings'] == 'AmazonSNS' || $server['settings'] == 'FlowRoute' || $server['settings'] == SendingServer::TYPE_ALIBABACLOUDSMS || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD)
+                                        @if($server['settings'] == 'AmazonSNS' || $server['settings'] == 'FlowRoute' || $server['settings'] == SendingServer::TYPE_ALIBABACLOUDSMS || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD || $server['settings'] == SendingServer::TYPE_BIRD)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -1528,7 +1823,7 @@
                                         @endif
 
 
-                                        @if($server['settings'] == 'FlowRoute' || $server['settings'] == 'AjuraTech' || $server['settings'] ==  SendingServer::TYPE_SMSHTTPREVE)
+                                        @if($server['settings'] == 'FlowRoute' || $server['settings'] == 'AjuraTech' || $server['settings'] ==  SendingServer::TYPE_SMSHTTPREVE || $server['settings'] ==  SendingServer::TYPE_SMSHUBAO)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -1892,7 +2187,7 @@
 
                                         @endif
 
-                                        @if($server['settings'] == 'ClickatellCentral' || $server['settings'] == 'RouteMobile' || $server['settings'] == 'SMSGlobal' || $server['settings'] == 'BulkSMS' ||  $server['settings'] == '1s2u' || $server['settings'] == 'SMPP' || $server['settings'] == 'HutchLk' || $server['settings'] == 'Teletopiasms' || $server['settings'] == 'Solutions4mobiles' || $server['settings'] == 'BulkSMSOnline' || $server['settings'] == 'EasySendSMS' || $server['settings'] == 'AfricasTalking' || $server['settings'] == 'KeccelSMS' || $server['settings'] == 'Solucoesdigitais' || $server['settings'] == 'BongaTech' || $server['settings'] == 'Ejoin' || $server['settings'] == 'SendSMSGate' || $server['settings'] == 'SMSCarrierEU' || $server['settings'] == 'VisionUp' || $server['settings'] == 'SMSVas' || $server['settings'] == 'CCSSMS' || $server['settings'] == SendingServer::TYPE_SAFARICOM || $server['settings'] == SendingServer::TYPE_FACILITAMOVEL || $server['settings'] == SendingServer::TYPE_SMSDELIVERER || $server['settings'] == SendingServer::TYPE_YOSMS || $server['settings'] == SendingServer::TYPE_ESOLUTIONS || $server['settings'] == SendingServer::TYPE_ESTORESMS || $server['settings'] == SendingServer::TYPE_GOIP || $server['settings'] == SendingServer::TYPE_ADVANCEMSGSYS || $server['settings'] == SendingServer::TYPE_HOSTPINNACLE || $server['settings'] == SendingServer::TYPE_ZORRA || $server['settings'] == SendingServer::TYPE_HOTMOBILE || $server['settings'] == SendingServer::TYPE_QOOLIZE || $server['settings'] == SendingServer::TYPE_EBULKSMS || $server['settings'] == SendingServer::TYPE_CLICKSEND || $server['settings'] == SendingServer::TYPE_GBESTSMS || $server['settings'] == SendingServer::TYPE_SILVERSTREET || $server['settings'] == SendingServer::TYPE_BULKSMSPROVIDERNG || $server['settings'] == SendingServer::TYPE_OZONESMS || $server['settings'] == SendingServer::TYPE_NIGERIABULKSMS || $server['settings'] == SendingServer::TYPE_AIRTELINDIA || $server['settings'] == SendingServer::TYPE_REALSMS || $server['settings'] == SendingServer::TYPE_CLIQSMS || $server['settings'] == SendingServer::TYPE_SMSVEND || $server['settings'] == SendingServer::TYPE_SMSAFRICANG || $server['settings'] == SendingServer::TYPE_MOBILESMSNG || $server['settings'] == SendingServer::TYPE_SMSEXPERIENCE || $server['settings'] == SendingServer::TYPE_ETROSS || $server['settings'] == SendingServer::TYPE_DINSTAR || $server['settings'] == SendingServer::TYPE_DIAFAAN || $server['settings'] == SendingServer::TYPE_MP || $server['settings'] == SendingServer::TYPE_EKOSMS || $server['settings'] == SendingServer::TYPE_ALDEAMO || $server['settings'] == SendingServer::TYPE_WAUSMS || $server['settings'] == SendingServer::TYPE_DIDWW || $server['settings'] == SendingServer::TYPE_SMSGATEWAYHUB || $server['settings'] == SendingServer::TYPE_SMSCOUNTRY)
+                                        @if($server['settings'] == 'ClickatellCentral' || $server['settings'] == 'RouteMobile' || $server['settings'] == 'SMSGlobal' || $server['settings'] == 'BulkSMS' ||  $server['settings'] == '1s2u' || $server['settings'] == 'SMPP' || $server['settings'] == 'HutchLk' || $server['settings'] == 'Teletopiasms' || $server['settings'] == 'Solutions4mobiles' || $server['settings'] == 'BulkSMSOnline' || $server['settings'] == 'EasySendSMS' || $server['settings'] == 'AfricasTalking' || $server['settings'] == 'KeccelSMS' || $server['settings'] == 'Solucoesdigitais' || $server['settings'] == 'BongaTech' || $server['settings'] == 'Ejoin' || $server['settings'] == 'SendSMSGate' || $server['settings'] == 'SMSCarrierEU' || $server['settings'] == 'VisionUp' || $server['settings'] == 'SMSVas' || $server['settings'] == 'CCSSMS' || $server['settings'] == SendingServer::TYPE_SAFARICOM || $server['settings'] == SendingServer::TYPE_FACILITAMOVEL || $server['settings'] == SendingServer::TYPE_SMSDELIVERER || $server['settings'] == SendingServer::TYPE_YOSMS || $server['settings'] == SendingServer::TYPE_ESOLUTIONS || $server['settings'] == SendingServer::TYPE_ESTORESMS || $server['settings'] == SendingServer::TYPE_GOIP || $server['settings'] == SendingServer::TYPE_ADVANCEMSGSYS || $server['settings'] == SendingServer::TYPE_HOSTPINNACLE || $server['settings'] == SendingServer::TYPE_ZORRA || $server['settings'] == SendingServer::TYPE_HOTMOBILE || $server['settings'] == SendingServer::TYPE_QOOLIZE || $server['settings'] == SendingServer::TYPE_EBULKSMS || $server['settings'] == SendingServer::TYPE_CLICKSEND || $server['settings'] == SendingServer::TYPE_GBESTSMS || $server['settings'] == SendingServer::TYPE_SILVERSTREET || $server['settings'] == SendingServer::TYPE_BULKSMSPROVIDERNG || $server['settings'] == SendingServer::TYPE_OZONESMS || $server['settings'] == SendingServer::TYPE_NIGERIABULKSMS || $server['settings'] == SendingServer::TYPE_AIRTELINDIA || $server['settings'] == SendingServer::TYPE_REALSMS || $server['settings'] == SendingServer::TYPE_CLIQSMS || $server['settings'] == SendingServer::TYPE_SMSVEND || $server['settings'] == SendingServer::TYPE_SMSAFRICANG || $server['settings'] == SendingServer::TYPE_MOBILESMSNG || $server['settings'] == SendingServer::TYPE_SMSEXPERIENCE || $server['settings'] == SendingServer::TYPE_ETROSS || $server['settings'] == SendingServer::TYPE_DINSTAR || $server['settings'] == SendingServer::TYPE_DIAFAAN || $server['settings'] == SendingServer::TYPE_MP || $server['settings'] == SendingServer::TYPE_EKOSMS || $server['settings'] == SendingServer::TYPE_ALDEAMO || $server['settings'] == SendingServer::TYPE_WAUSMS || $server['settings'] == SendingServer::TYPE_DIDWW || $server['settings'] == SendingServer::TYPE_SMSGATEWAYHUB || $server['settings'] == SendingServer::TYPE_NOBELSMS || $server['settings'] == SendingServer::TYPE_TEXT2WORLD || $server['settings'] == SendingServer::TYPE_FORDEMO || $server['settings'] == SendingServer::TYPE_SKYELINE || $server['settings'] == SendingServer::TYPE_BROADNET || $server['settings'] == SendingServer::TYPE_HUBTEL || $server['settings'] == SendingServer::TYPE_BEENET || $server['settings'] == SendingServer::TYPE_ESENDEX || $server['settings'] == SendingServer::TYPE_RUBSMSRU || $server['settings'] == SendingServer::TYPE_FASTSMS101 || $server['settings'] == SendingServer::TYPE_MDSMS || $server['settings'] == SendingServer::TYPE_MESSAGINGSERVICECOTZ || $server['settings'] == SendingServer::TYPE_EGOSMS)
 
                                             @if($server['settings'] != 'KeccelSMS' && $server['settings'] != SendingServer::TYPE_SMSVEND)
                                                 <div class="col-12">
@@ -2100,6 +2395,25 @@
 
                                         @endif
 
+                                        @if($server['settings'] == SendingServer::TYPE_PMCSMS || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS)
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="route">Route</label>
+                                                    <input type="text" id="route"
+                                                           class="form-control @error('route') is-invalid @enderror"
+                                                           value="{{ $server['route'] }}" name="route"
+                                                           required>
+                                                    @error('route')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                        @endif
+
                                         @if($server['settings'] ==  SendingServer::TYPE_TERMII)
 
                                             <div class="col-12">
@@ -2113,6 +2427,23 @@
                                                             generic
                                                         </option>
                                                     </select>
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        @if($server['settings'] ==  SendingServer::TYPE_RUBSMSRU)
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="c1">Company</label>
+                                                    <input type="text" id="c1"
+                                                           class="form-control @error('c1') is-invalid @enderror"
+                                                           value="{{ $server['c1'] }}" name="c1" required>
+                                                    @error('c1')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
                                                 </div>
                                             </div>
                                         @endif
@@ -2287,6 +2618,24 @@
                                                 </div>
                                             </div>
                                         @endif
+
+
+                                        @if($server['settings'] == SendingServer::TYPE_SMSWORLDPRO)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="c1">API ID</label>
+                                                    <input type="text" id="c1"
+                                                           class="form-control @error('c1') is-invalid @enderror"
+                                                           value="{{ $server['c1'] }}" name="c1" required>
+                                                    @error('c1')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
 
                                         @if($server['settings'] == SendingServer::TYPE_WAWHGATE)
                                             <div class="col-12">
@@ -2595,6 +2944,23 @@
                                             </div>
                                         @endif
 
+                                        @if($server['settings'] == SendingServer::TYPE_UNITEL)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="c1">Event ID</label>
+                                                    <input type="text" id="c1"
+                                                           class="form-control @error('c1') is-invalid @enderror"
+                                                           value="{{ $server['c1'] }}" name="c1"
+                                                           required>
+                                                    @error('c1')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
                                         @if($server['settings'] == 'YooAPI')
 
                                             <div class="col-12">
@@ -2743,6 +3109,37 @@
                                             </div>
                                         @endif
 
+
+                                        @if($server['settings'] ==  SendingServer::TYPE_DIAFAAN)
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label" for="c1">Priority MKT</label>
+                                                    <input type="text" id="c1"
+                                                           class="form-control @error('c1') is-invalid @enderror"
+                                                           value="{{ $server['c1'] }}" name="c1">
+                                                    @error('c1')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label" for="c2">Priority OTP</label>
+                                                    <input type="text" id="c2"
+                                                           class="form-control @error('c2') is-invalid @enderror"
+                                                           value="{{ $server['c2'] }}" name="c2">
+                                                    @error('c2')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        @endif
+
                                         @if($server['settings'] == SendingServer::TYPE_BUDGETSMS)
 
                                             <div class="col-12">
@@ -2883,28 +3280,7 @@
                                         @endif
 
 
-                                        @if($server['settings'] == SendingServer::TYPE_INFOBIP || $server['settings'] == SendingServer::TYPE_NIMBUZ || $server['settings'] == SendingServer::TYPE_OZONESMS || $server['settings'] == SendingServer::TYPE_AMAZONSNS || $server['settings'] == SendingServer::TYPE_FAST2SMS || $server['settings'] == SendingServer::TYPE_SMSGATEWAYHUB || $server['settings'] == SendingServer::TYPE_SMSALA || $server['settings'] == SendingServer::TYPE_SPEEDAMOBILE)
-
-                                            <div class="col-12">
-                                                <div class="mb-1">
-                                                    <label class="form-label"
-                                                           for="c1">{{ __('locale.labels.entity_id') }}</label>
-                                                    <input type="text" id="c1"
-                                                           class="form-control @error('c1') is-invalid @enderror"
-                                                           value="{{ $server['c1'] }}" name="c1">
-                                                    @error('c1')
-                                                    <div class="invalid-feedback">
-                                                        {{ $message }}
-                                                    </div>
-                                                    @enderror
-                                                </div>
-                                            </div>
-
-                                        @endif
-
-
-
-                                        @if($server['settings'] == SendingServer::TYPE_SMSURWAY)
+                                        @if($server['settings'] == SendingServer::TYPE_SMSURWAY || $server['settings'] == SendingServer::TYPE_VERIFYSMSURWAY)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -2951,7 +3327,7 @@
                                             </div>
                                         @endif
 
-                                        @if($server['settings'] == SendingServer::TYPE_DINSTAR)
+                                        @if($server['settings'] == SendingServer::TYPE_DINSTAR || $server['settings'] == SendingServer::TYPE_SKYELINE)
 
                                             <div class="col-12">
                                                 <div class="mb-1">
@@ -2995,6 +3371,27 @@
                                                            class="form-control @error('c1') is-invalid @enderror"
                                                            value="{{ $server['c1'] }}" name="c1" required>
                                                     @error('c1')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                        @endif
+
+
+                                        @if($server['settings'] == SendingServer::TYPE_ESENDEX)
+
+                                            <div class="col-12">
+                                                <div class="mb-1">
+                                                    <label class="form-label required" for="account_sid">Account
+                                                        ID</label>
+                                                    <input type="text" id="account_sid"
+                                                           class="form-control @error('account_sid') is-invalid @enderror"
+                                                           value="{{ $server['account_sid'] }}" name="account_sid"
+                                                           required>
+                                                    @error('account_sid')
                                                     <div class="invalid-feedback">
                                                         {{ $message }}
                                                     </div>
@@ -3122,11 +3519,12 @@
 
                                             <div class="col-12">
                                                 <div class="mb-1">
-                                                    <label class="form-label" for="c1">Entity ID</label>
-                                                    <input type="text" id="c1"
-                                                           class="form-control @error('c1') is-invalid @enderror"
-                                                           value="{{ $server['c1'] }}" name="c1">
-                                                    @error('c1')
+                                                    <label class="form-label required" for="c2">System Type</label>
+                                                    <input type="text" id="c2"
+                                                           class="form-control @error('c2') is-invalid @enderror"
+                                                           value="{{ $server['c2'] }}" name="c2"
+                                                           required>
+                                                    @error('c2')
                                                     <div class="invalid-feedback">
                                                         {{ $message }}
                                                     </div>
@@ -3199,6 +3597,296 @@
                         </div>
                     </div>
 
+                    @if(config('app.gateway_wise_billing') && ! isset($server['id']) && ! empty($countries))
+                        {{--Coverage Pricing--}}
+                        <div class="card">
+                            <div class="card-header">
+                                <h4 class="card-title"> {{__('locale.labels.coverage')}} </h4>
+                            </div>
+                            <div class="card-content">
+                                <div class="card-body">
+
+                                    <p>{!! __('locale.description.pricing_intro') !!}</p>
+
+                                    <div class="form-body">
+                                        <div class="row">
+
+
+                                            <div class="col-12">
+                                                <label class="form-label">{{ __('locale.labels.country') }}</label>
+                                            </div>
+
+
+                                            <div class="col-md-2 col-12">
+                                                <div class="mb-1">
+
+                                                    <div class="input-group">
+                                                        <div class="input-group-text">
+                                                            <div class="form-check">
+                                                                <input type="radio" class="form-check-input select_all"
+                                                                       name="country" checked value="0"
+                                                                       id="select_all" />
+                                                                <label class="form-check-label"
+                                                                       for="select_all">{{ __('locale.labels.all') }}</label>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+
+                                            <div class="col-md-10 col-12 customized_select2">
+
+                                                <div class="mb-1">
+                                                    <div class="input-group">
+                                                        <div class="input-group-text">
+                                                            <div class="form-check">
+                                                                <input type="radio"
+                                                                       class="form-check-input select_multiple"
+                                                                       name="country" value="select_multiple"
+                                                                       id="select_multiple" />
+                                                                <label class="form-check-label"
+                                                                       for="select_multiple"></label>
+                                                            </div>
+                                                        </div>
+
+                                                        <select data-placeholder="{{ __('locale.labels.choose_your_option') }}"
+                                                                class="form-select select2" id="country"
+                                                                name="country[]"
+                                                                multiple>
+                                                            @foreach($countries as $country)
+                                                                <option value="{{$country->id}}"> {{ $country->name }}
+                                                                    (+{{$country->country_code}})
+                                                                </option>
+                                                            @endforeach
+                                                        </select>
+
+                                                        @error('country')
+                                                        <p><small class="text-danger">{{ $message }}</small></p>
+                                                        @enderror
+                                                    </div>
+                                                </div>
+
+                                            </div>
+
+                                        </div>
+
+
+                                        <div class="row">
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="plain_sms"
+                                                           class="form-label">{{__('locale.labels.plain_sms')}}</label>
+                                                    <input type="text" id="plain_sms"
+                                                           class="form-control @error('plain_sms') is-invalid @enderror"
+                                                           value="{{ old('plain_sms') }}"
+                                                           name="plain_sms">
+                                                    @error('plain_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="receive_plain_sms"
+                                                           class="form-label">{{ __('locale.labels.receive') }} {{__('locale.labels.plain_sms')}}</label>
+                                                    <input type="text" id="receive_plain_sms"
+                                                           class="form-control @error('receive_plain_sms') is-invalid @enderror"
+                                                           value="{{ old('receive_plain_sms') }}"
+                                                           name="receive_plain_sms">
+                                                    @error('receive_plain_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        </div>
+
+
+                                        <div class="row">
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="voice_sms"
+                                                           class="form-label">{{__('locale.labels.voice_sms')}}</label>
+                                                    <input type="text" id="voice_sms"
+                                                           class="form-control @error('voice_sms') is-invalid @enderror"
+                                                           value="{{ old('voice_sms') }}"
+                                                           name="voice_sms">
+                                                    @error('voice_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="receive_voice_sms"
+                                                           class="form-label">{{ __('locale.labels.receive') }} {{__('locale.labels.voice_sms')}}</label>
+                                                    <input type="text" id="receive_voice_sms"
+                                                           class="form-control @error('receive_voice_sms') is-invalid @enderror"
+                                                           value="{{ old('receive_voice_sms') }}"
+                                                           name="receive_voice_sms">
+                                                    @error('receive_voice_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        </div>
+
+
+                                        <div class="row">
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="mms_sms"
+                                                           class="form-label">{{__('locale.labels.mms_sms')}}</label>
+                                                    <input type="text" id="mms_sms"
+                                                           class="form-control @error('mms_sms') is-invalid @enderror"
+                                                           value="{{ old('mms_sms') }}"
+                                                           name="mms_sms">
+                                                    @error('mms_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="receive_mms_sms"
+                                                           class="form-label">{{ __('locale.labels.receive') }} {{__('locale.labels.mms_sms')}}</label>
+                                                    <input type="text" id="receive_mms_sms"
+                                                           class="form-control @error('receive_mms_sms') is-invalid @enderror"
+                                                           value="{{ old('receive_mms_sms') }}"
+                                                           name="receive_mms_sms">
+                                                    @error('receive_mms_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        </div>
+
+
+                                        <div class="row">
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="whatsapp_sms"
+                                                           class="form-label">{{__('locale.labels.whatsapp_sms')}}</label>
+                                                    <input type="text" id="whatsapp_sms"
+                                                           class="form-control @error('whatsapp_sms') is-invalid @enderror"
+                                                           value="{{ old('whatsapp_sms') }}"
+                                                           name="whatsapp_sms">
+                                                    @error('whatsapp_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="receive_whatsapp_sms"
+                                                           class="form-label">{{ __('locale.labels.receive') }} {{__('locale.labels.whatsapp_sms')}}</label>
+                                                    <input type="text" id="receive_whatsapp_sms"
+                                                           class="form-control @error('receive_whatsapp_sms') is-invalid @enderror"
+                                                           value="{{ old('receive_whatsapp_sms') }}"
+                                                           name="receive_whatsapp_sms">
+                                                    @error('receive_whatsapp_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        </div>
+
+
+                                        <div class="row">
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="otp_sms"
+                                                           class="form-label">{{__('locale.labels.otp_sms')}}</label>
+                                                    <input type="text" id="otp_sms"
+                                                           class="form-control @error('otp_sms') is-invalid @enderror"
+                                                           value="{{ old('otp_sms') }}"
+                                                           name="otp_sms">
+                                                    @error('otp_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="receive_otp_sms"
+                                                           class="form-label">{{ __('locale.labels.receive') }} {{__('locale.labels.otp_sms')}}</label>
+                                                    <input type="text" id="receive_otp_sms"
+                                                           class="form-control @error('receive_otp_sms') is-invalid @enderror"
+                                                           value="{{ old('receive_otp_sms') }}"
+                                                           name="receive_otp_sms">
+                                                    @error('receive_otp_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        </div>
+
+
+                                        <div class="row">
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="viber_sms"
+                                                           class="form-label">{{__('locale.labels.viber_sms')}}</label>
+                                                    <input type="text" id="viber_sms"
+                                                           class="form-control @error('viber_sms') is-invalid @enderror"
+                                                           value="{{ old('viber_sms') }}"
+                                                           name="viber_sms">
+                                                    @error('viber_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-6 col-12">
+                                                <div class="mb-1">
+                                                    <label for="receive_viber_sms"
+                                                           class="form-label">{{ __('locale.labels.receive') }} {{__('locale.labels.viber_sms')}}</label>
+                                                    <input type="text" id="receive_viber_sms"
+                                                           class="form-control @error('receive_viber_sms') is-invalid @enderror"
+                                                           value="{{ old('receive_viber_sms') }}"
+                                                           name="receive_viber_sms">
+                                                    @error('receive_viber_sms')
+                                                    <div class="invalid-feedback">
+                                                        {{ $message }}
+                                                    </div>
+                                                    @enderror
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                </div>
+                            </div>
+                        </div>
+                    @endif
+
                     {{--All Predefine features listed here--}}
                     <div class="card">
                         <div class="card-header">
@@ -3214,7 +3902,7 @@
 
                                         <div class="d-flex justify-content-start flex-wrap col-12">
 
-                                            @if($server['type'] != 'whatsapp' && $server['type'] != 'viber' && $server['settings'] != SendingServer::TYPE_AUDIENCEONE)
+                                            @if($server['type'] != 'whatsapp' && $server['type'] != 'viber' && $server['settings'] != SendingServer::TYPE_AUDIENCEONE && $server['settings'] != SendingServer::TYPE_VERIFYSMSURWAY && $server['settings'] != SendingServer::TYPE_BIRD)
                                                 <div class="d-flex flex-column me-1">
                                                     <label class="form-check-label mb-50">{{__('locale.labels.plain')}}</label>
                                                     <div class="form-check form-switch form-check-primary">
@@ -3249,7 +3937,7 @@
                                             </div>
 
 
-                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'Plivo' || $server['settings'] == 'Vonage' || $server['settings'] == 'Infobip' || $server['settings'] == SendingServer::TYPE_BULKSMSPROVIDERNG || $server['settings'] == 'Telnyx' || $server['settings'] == SendingServer::TYPE_AIRTELINDIA || $server['settings'] == SendingServer::TYPE_AUDIENCEONE || $server['settings'] == SendingServer::TYPE_ALDEAMO || $server['settings'] == SendingServer::TYPE_VOICEANDTEXT || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS)
+                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'Plivo' || $server['settings'] == 'Vonage' || $server['settings'] == 'Infobip' || $server['settings'] == SendingServer::TYPE_BULKSMSPROVIDERNG || $server['settings'] == 'Telnyx' || $server['settings'] == SendingServer::TYPE_AIRTELINDIA || $server['settings'] == SendingServer::TYPE_AUDIENCEONE || $server['settings'] == SendingServer::TYPE_ALDEAMO || $server['settings'] == SendingServer::TYPE_VOICEANDTEXT || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS || $server['settings'] == SendingServer::TYPE_FORDEMO)
 
                                                 <div class="d-flex flex-column me-1">
                                                     <label class="form-check-label mb-50">{{__('locale.labels.voice')}}</label>
@@ -3268,7 +3956,7 @@
 
                                             @endif
 
-                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'TextLocal' || $server['settings'] == 'Plivo' || $server['settings'] == 'PlivoPowerpack' || $server['settings'] == 'SMSGlobal' || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'SignalWire' || $server['settings'] == 'Telnyx' || $server['settings'] == 'TelnyxNumberPool' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'Skyetel' || $server['settings'] == 'TxTria' || $server['settings'] == 'Whatsender' || $server['settings'] == SendingServer::TYPE_TELEAPI || $server['settings'] == SendingServer::TYPE_MMSCONSOLE || $server['settings'] == SendingServer::TYPE_BMSGLOBAL || $server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['settings'] == SendingServer::TYPE_WAVIX || $server['settings'] == SendingServer::TYPE_TEXTGRID || $server['settings'] == SendingServer::TYPE_800COM || $server['settings'] == SendingServer::TYPE_CLICKSEND || $server['settings'] == SendingServer::TYPE_TELUCOMAPIS)
+                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'TextLocal' || $server['settings'] == 'Plivo' || $server['settings'] == 'PlivoPowerpack' || $server['settings'] == 'SMSGlobal' || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'SignalWire' || $server['settings'] == 'Telnyx' || $server['settings'] == 'TelnyxNumberPool' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'Skyetel' || $server['settings'] == 'TxTria' || $server['settings'] == 'Whatsender' || $server['settings'] == SendingServer::TYPE_TELEAPI || $server['settings'] == SendingServer::TYPE_MMSCONSOLE || $server['settings'] == SendingServer::TYPE_BMSGLOBAL || $server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['settings'] == SendingServer::TYPE_WAVIX || $server['settings'] == SendingServer::TYPE_TEXTGRID || $server['settings'] == SendingServer::TYPE_800COM || $server['settings'] == SendingServer::TYPE_CLICKSEND || $server['settings'] == SendingServer::TYPE_TELUCOMAPIS || $server['settings'] == SendingServer::TYPE_FORDEMO || $server['settings'] == SendingServer::TYPE_EASYSMSXYZ)
 
                                                 <div class="d-flex flex-column me-1">
                                                     <label class="form-check-label mb-50">{{__('locale.labels.mms')}}</label>
@@ -3287,7 +3975,7 @@
 
                                             @endif
 
-                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'TwilioCopilot' || $server['settings'] == 'ClickatellTouch' || $server['settings'] == 'ClickatellCentral' || $server['settings'] == 'TextLocal' || $server['settings'] == 'Plivo' || $server['settings'] == 'PlivoPowerpack' || $server['settings'] == 'BulkSMS' || $server['settings'] == 'SMSGlobal' || $server['settings'] == 'Vonage' || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'SignalWire' || $server['settings'] == 'Telnyx' || $server['settings'] == 'TelnyxNumberPool' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'Infobip' || $server['settings'] == 'Tyntec' || $server['settings'] == 'EasySendSMS' || $server['settings'] == 'Skyetel' || $server['settings'] == 'Callr' || $server['settings'] == 'CMCOM' || $server['settings'] == 'Whatsender' || $server['settings'] == 'Gatewayapi' || $server['settings'] == 'VisionUp' || $server['settings'] == 'Solucoesdigitais' || $server['settings'] == SendingServer::TYPE_TELEAPI || $server['settings'] == SendingServer::TYPE_CHEAPGLOBALSMS || $server['settings'] == SendingServer::TYPE_SMSMODE || $server['settings'] == SendingServer::TYPE_VOXIMPLANT || $server['settings'] == 'Inteliquent' || $server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['settings'] == SendingServer::TYPE_SIMPLETEXTING || $server['settings'] == SendingServer::TYPE_SMSDENVER || $server['settings'] == SendingServer::TYPE_FLOWROUTE || $server['settings'] == 'TextBelt' || $server['settings'] == SendingServer::TYPE_800COM || $server['settings'] == 'BurstSMS' || $server['settings'] == SendingServer::TYPE_SINCH || $server['settings'] == SendingServer::TYPE_NOTIFYRE)
+                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'TwilioCopilot' || $server['settings'] == 'ClickatellTouch' || $server['settings'] == 'ClickatellCentral' || $server['settings'] == 'TextLocal' || $server['settings'] == 'Plivo' || $server['settings'] == 'PlivoPowerpack' || $server['settings'] == 'BulkSMS' || $server['settings'] == 'SMSGlobal' || $server['settings'] == 'Vonage' || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'SignalWire' || $server['settings'] == 'Telnyx' || $server['settings'] == 'TelnyxNumberPool' || $server['settings'] == 'Bandwidth' || $server['settings'] == 'Infobip' || $server['settings'] == 'Tyntec' || $server['settings'] == 'EasySendSMS' || $server['settings'] == 'Skyetel' || $server['settings'] == 'Callr' || $server['settings'] == 'CMCOM' || $server['settings'] == 'Whatsender' || $server['settings'] == 'Gatewayapi' || $server['settings'] == 'VisionUp' || $server['settings'] == 'Solucoesdigitais' || $server['settings'] == SendingServer::TYPE_TELEAPI || $server['settings'] == SendingServer::TYPE_CHEAPGLOBALSMS || $server['settings'] == SendingServer::TYPE_SMSMODE || $server['settings'] == SendingServer::TYPE_VOXIMPLANT || $server['settings'] == 'Inteliquent' || $server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['settings'] == SendingServer::TYPE_SIMPLETEXTING || $server['settings'] == SendingServer::TYPE_SMSDENVER || $server['settings'] == SendingServer::TYPE_FLOWROUTE || $server['settings'] == 'TextBelt' || $server['settings'] == SendingServer::TYPE_800COM || $server['settings'] == 'BurstSMS' || $server['settings'] == SendingServer::TYPE_SINCH || $server['settings'] == SendingServer::TYPE_NOTIFYRE || $server['settings'] == SendingServer::TYPE_EASYSMSXYZ || $server['settings'] == SendingServer::TYPE_FORDEMO || $server['settings'] == 'Ejoin' || $server['settings'] == SendingServer::TYPE_TXTRIA || $server['settings'] == SendingServer::TYPE_D7NETWORKS || $server['settings'] == SendingServer::TYPE_DIAFAAN || $server['settings'] == SendingServer::TYPE_CLICKSEND || $server['settings'] == SendingServer::TYPE_TEXTGRID)
 
                                                 <div class="d-flex flex-column me-1">
                                                     <label class="form-check-label mb-50">{{__('locale.labels.two_way')}}</label>
@@ -3306,7 +3994,7 @@
 
                                             @endif
 
-                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'Clickatell_Touch' || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'WaApi' || $server['settings'] == 'YooAPI' || $server['settings'] == 'Whatsender' || $server['settings'] == 'Xmsway' || $server['settings'] == 'MidasAppBr' || $server['type'] == 'whatsapp' || $server['settings'] == SendingServer::TYPE_BMSGLOBAL || $server['settings'] ==  SendingServer::TYPE_TERMII || $server['settings'] ==  SendingServer::TYPE_WA2SALES || $server['settings'] ==  SendingServer::TYPE_INTERAKT)
+                                            @if($server['settings'] == 'Twilio' || $server['settings'] == 'Clickatell_Touch' || $server['settings'] == SendingServer::TYPE_MESSAGEBIRD || $server['settings'] == 'WhatsAppChatApi' || $server['settings'] == 'WaApi' || $server['settings'] == 'YooAPI' || $server['settings'] == 'Whatsender' || $server['settings'] == 'Xmsway' || $server['settings'] == 'MidasAppBr' || $server['type'] == 'whatsapp' || $server['settings'] == SendingServer::TYPE_BMSGLOBAL || $server['settings'] ==  SendingServer::TYPE_TERMII || $server['settings'] ==  SendingServer::TYPE_WA2SALES || $server['settings'] ==  SendingServer::TYPE_INTERAKT || $server['settings'] == SendingServer::TYPE_FORDEMO || $server['settings'] == SendingServer::TYPE_WHATAPICLOUD || $server['settings'] == SendingServer::TYPE_EBULKSMS)
                                                 <div class="d-flex flex-column">
                                                     <label class="form-check-label mb-50">{{__('locale.labels.whatsapp')}}</label>
                                                     <div class="form-check form-switch form-check-primary">
@@ -3323,7 +4011,7 @@
                                                 </div>
                                             @endif
 
-                                            @if($server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['type'] == 'viber')
+                                            @if($server['settings'] == SendingServer::TYPE_MESSAGGIO || $server['type'] == 'viber' || $server['settings'] == SendingServer::TYPE_FORDEMO)
                                                 <div class="d-flex flex-column">
                                                     <label class="form-check-label mb-50">{{__('locale.menu.Viber')}}</label>
                                                     <div class="form-check form-switch form-check-primary">
@@ -3341,7 +4029,7 @@
                                             @endif
 
 
-                                            @if($server['settings'] == SendingServer::TYPE_MSG91 || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS || $server['settings'] == SendingServer::TYPE_VOICEANDTEXT  || $server['settings'] == SendingServer::TYPE_FAST2SMS || $server['settings'] == SendingServer::TYPE_SMSURWAY || $server['type'] == 'otp')
+                                            @if($server['settings'] == SendingServer::TYPE_MSG91 || $server['settings'] == SendingServer::TYPE_SMARTSMSSOLUTIONS || $server['settings'] == SendingServer::TYPE_VOICEANDTEXT  || $server['settings'] == SendingServer::TYPE_FAST2SMS || $server['settings'] == SendingServer::TYPE_SMSURWAY || $server['type'] == 'otp' || $server['settings'] == SendingServer::TYPE_FORDEMO || $server['settings'] == SendingServer::TYPE_TURKEYSMS || $server['settings'] == SendingServer::TYPE_DIAFAAN || $server['settings'] == SendingServer::TYPE_VERIFYSMSURWAY)
                                                 <div class="d-flex flex-column">
                                                     <label class="form-check-label mb-50">{{__('locale.menu.OTP')}}</label>
                                                     <div class="form-check form-switch form-check-primary">
@@ -3387,38 +4075,69 @@
 @section('vendor-script')
     <!-- vendor files -->
     <script src="{{ asset(mix('js/scripts/dom-rules.js')) }}"></script>
+    <script src="{{ asset(mix('vendors/js/forms/select/select2.full.min.js')) }}"></script>
 @endsection
 
 @section('page-script')
 
     <script>
 
-        $.createDomRules({
 
-            parentSelector: 'body',
-            scopeSelector: 'form',
-            showTargets: function (rule, $controller, condition, $targets, $scope) {
-                $targets.fadeIn();
-            },
-            hideTargets: function (rule, $controller, condition, $targets, $scope) {
-                $targets.fadeOut();
-            },
-
-            rules: [
-                {
-                    controller: '.zender-mode',
-                    value: 'devices',
-                    condition: '==',
-                    targets: '.show-devices',
-                },
-                {
-                    controller: '.zender-mode',
-                    value: 'credits',
-                    condition: '==',
-                    targets: '.show-credits',
-                },
-            ]
+      // Basic Select2 select
+      $(".select2").each(function() {
+        let $this = $(this);
+        $this.wrap("<div class=\"position-relative\"></div>");
+        $this.select2({
+          // the following code is used to disable x-scrollbar when click in select input and
+          // take 100% width in responsive also
+          dropdownAutoWidth: true,
+          width: "100%",
+          dropdownParent: $this.parent()
         });
+      });
+
+
+      // Initially hide all elements with class '.sms-type'
+      $(".sms-type").hide();
+
+      // Set up event listener for the 'change' event on elements with class '.toggle-checkbox'
+      $(".toggle-checkbox").on("change", function() {
+        // Retrieve the target element
+        let target = $(this).data("target");
+
+        // Toggle visibility based on checkbox state
+        $(target).toggle(this.checked);
+      })
+        // Trigger the 'change' event on page load to handle initial state
+        .change();
+
+
+      $.createDomRules({
+
+        parentSelector: "body",
+        scopeSelector: "form",
+        showTargets: function(rule, $controller, condition, $targets, $scope) {
+          $targets.fadeIn();
+        },
+        hideTargets: function(rule, $controller, condition, $targets, $scope) {
+          $targets.fadeOut();
+        },
+
+        rules: [
+          {
+            controller: ".zender-mode",
+            value: "devices",
+            condition: "==",
+            targets: ".show-devices"
+          },
+          {
+            controller: ".zender-mode",
+            value: "credits",
+            condition: "==",
+            targets: ".show-credits"
+          }
+        ]
+      });
 
 
     </script>

@@ -142,9 +142,9 @@
                     $nestedData['uid']           = $number->uid;
                     $nestedData['number']        = $number->number;
                     $nestedData['user_id']       = $assign_to;
-                    $nestedData['price']         = "<div>
-                                                        <p class='text-bold-600'>" . Tool::format_price($number->price, $number->currency->format) . " </p>
-                                                        <p class='text-muted'>" . $number->displayFrequencyTime() . "</p>
+                    $nestedData['price']         = "<div class='d-flex flex-column'>
+                                                        <span class='emp_name text-truncate fw-bold'>" . Tool::format_price($number->price, $number->currency->format) . " </span>
+                                                        <small class='emp_post text-truncate text-muted'>" . $number->displayFrequencyTime() . "</small>
                                                    </div>";
                     $nestedData['status']        = $status;
                     $nestedData['capabilities']  = $number->getCapabilities();

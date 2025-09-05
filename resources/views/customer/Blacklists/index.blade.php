@@ -28,14 +28,17 @@
                         {{ __('locale.labels.actions') }}
                     </button>
                     <div class="dropdown-menu" aria-labelledby="bulk_actions">
-                        <a class="dropdown-item bulk-delete" href="#"><i data-feather="trash"></i> {{ __('locale.datatables.bulk_delete') }}</a>
+                        <a class="dropdown-item bulk-delete" href="#"><i
+                                    data-feather="trash"></i> {{ __('locale.datatables.bulk_delete') }}</a>
                     </div>
                 </div>
             @endcan
 
             @can('create_blacklist')
                 <div class="btn-group">
-                    <a href="{{route('customer.blacklists.create')}}" class="btn btn-success waves-light waves-effect fw-bold mx-1"> {{__('locale.buttons.add_new')}} <i data-feather="plus-circle"></i></a>
+                    <a href="{{route('customer.blacklists.create')}}"
+                       class="btn btn-success waves-light waves-effect fw-bold mx-1"> {{__('locale.buttons.add_new')}}
+                        <i data-feather="plus-circle"></i></a>
                 </div>
             @endcan
 
@@ -43,6 +46,19 @@
         <div class="row">
             <div class="col-12">
                 <div class="card">
+
+                    <div id="processingLoader" class="processing-loader" style="display: none;">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center">
+                                    <strong class="text-success">{{ __('locale.datatables.processing') }}</strong>
+                                    <div class="spinner-border ms-auto text-success spinner-grow" role="status"
+                                         aria-hidden="true"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <table class="table datatables-basic">
                         <thead>
                         <tr>
@@ -60,7 +76,6 @@
         </div>
     </section>
     <!--/ Basic table -->
-
 
 @endsection
 
@@ -117,131 +132,144 @@
                         rtl: isRtl
                     });
                 }
+
+
+              // Fix: Replace icons after redraw
+              setTimeout(() => {
+                feather.replace();
+              }, 100); // slight delay to ensure DOM update completes
             }
 
             // init table dom
-            let Table = $("table");
+            let Table = $("table"),
+                processingLoader = $('#processingLoader');
 
             // init list view datatable
-            let dataListView = $('.datatables-basic').DataTable({
+            let dataListView = $('.datatables-basic')
+                .on('preXhr.dt', function () {
+                    processingLoader.show();
+                })
+                .on('draw.dt', function () {
+                    processingLoader.hide();
+                }).DataTable({
 
-                "processing": true,
-                "serverSide": true,
-                "ajax": {
-                    "url": "{{ route('customer.blacklists.search') }}",
-                    "dataType": "json",
-                    "type": "POST",
-                    "data": {_token: "{{csrf_token()}}"}
-                },
-                "columns": [
-                    {"data": 'responsive_id', orderable: false, searchable: false},
-                    {"data": "uid"},
-                    {"data": "uid"},
-                    {"data": "number"},
-                    {"data": "reason"},
-                    {"data": "action", orderable: false, searchable: false}
-                ],
-
-                searchDelay: 1500,
-                columnDefs: [
-                    {
-                        // For Responsive
-                        className: 'control',
-                        orderable: false,
-                        responsivePriority: 2,
-                        targets: 0
+                    "processing": true,
+                    "serverSide": true,
+                    "ajax": {
+                        "url": "{{ route('customer.blacklists.search') }}",
+                        "dataType": "json",
+                        "type": "POST",
+                        "data": {_token: "{{csrf_token()}}"}
                     },
-                    {
-                        // For Checkboxes
-                        targets: 1,
-                        orderable: false,
-                        responsivePriority: 3,
-                        render: function (data) {
-                            return (
-                                '<div class="form-check"> <input class="form-check-input dt-checkboxes" type="checkbox" value="" id="' +
-                                data +
-                                '" /><label class="form-check-label" for="' +
-                                data +
-                                '"></label></div>'
-                            );
+                    "columns": [
+                        {"data": 'responsive_id', orderable: false, searchable: false},
+                        {"data": "uid"},
+                        {"data": "uid"},
+                        {"data": "number"},
+                        {"data": "reason"},
+                        {"data": "action", orderable: false, searchable: false}
+                    ],
+
+                    searchDelay: 1500,
+                    columnDefs: [
+                        {
+                            // For Responsive
+                            className: 'control',
+                            orderable: false,
+                            responsivePriority: 2,
+                            targets: 0
                         },
-                        checkboxes: {
-                            selectAllRender:
-                                '<div class="form-check"> <input class="form-check-input" type="checkbox" value="" id="checkboxSelectAll" /><label class="form-check-label" for="checkboxSelectAll"></label></div>',
-                            selectRow: true
-                        }
-                    },
-                    {
-                        targets: 2,
-                        visible: false
-                    },
-                    {
-                        // Actions
-                        targets: -1,
-                        title: '{{ __('locale.labels.actions') }}',
-                        orderable: false,
-                        render: function (data, type, full) {
-                            return (
-                                '<span class="action-delete text-danger pe-1 cursor-pointer" data-id=' + full['uid'] + '>' +
-                                feather.icons['trash'].toSvg({class: 'font-medium-4'}) +
-                                '</span>'
-                            );
-                        }
-                    }
-                ],
-                dom: '<"d-flex justify-content-between align-items-center mx-0 row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>t<"d-flex justify-content-between mx-0 row"<"col-sm-12 col-md-6"i><"col-sm-12 col-md-6"p>>',
-
-                language: {
-                    paginate: {
-                        // remove previous & next text from pagination
-                        previous: '&nbsp;',
-                        next: '&nbsp;'
-                    },
-                    sLengthMenu: "_MENU_",
-                    sZeroRecords: "{{ __('locale.datatables.no_results') }}",
-                    sSearch: "{{ __('locale.datatables.search') }}",
-                    sProcessing: "{{ __('locale.datatables.processing') }}",
-                    sInfo: "{{ __('locale.datatables.showing_entries', ['start' => '_START_', 'end' => '_END_', 'total' => '_TOTAL_']) }}"
-                },
-                responsive: {
-                    details: {
-                        display: $.fn.dataTable.Responsive.display.modal({
-                            header: function (row) {
-                                let data = row.data();
-                                return 'Details of ' + data['number'];
+                        {
+                            // For Checkboxes
+                            targets: 1,
+                            orderable: false,
+                            responsivePriority: 3,
+                            render: function (data) {
+                                return (
+                                    '<div class="form-check"> <input class="form-check-input dt-checkboxes" type="checkbox" value="" id="' +
+                                    data +
+                                    '" /><label class="form-check-label" for="' +
+                                    data +
+                                    '"></label></div>'
+                                );
+                            },
+                            checkboxes: {
+                                selectAllRender:
+                                    '<div class="form-check"> <input class="form-check-input" type="checkbox" value="" id="checkboxSelectAll" /><label class="form-check-label" for="checkboxSelectAll"></label></div>',
+                                selectRow: true
                             }
-                        }),
-                        type: 'column',
-                        renderer: function (api, rowIdx, columns) {
-                            let data = $.map(columns, function (col) {
-                                return col.title !== '' // ? Do not show row in modal popup if title is blank (for check box)
-                                    ? '<tr data-dt-row="' +
-                                    col.rowIdx +
-                                    '" data-dt-column="' +
-                                    col.columnIndex +
-                                    '">' +
-                                    '<td>' +
-                                    col.title +
-                                    ':' +
-                                    '</td> ' +
-                                    '<td>' +
-                                    col.data +
-                                    '</td>' +
-                                    '</tr>'
-                                    : '';
-                            }).join('');
-
-                            return data ? $('<table class="table"/>').append('<tbody>' + data + '</tbody>') : false;
+                        },
+                        {
+                            targets: 2,
+                            visible: false
+                        },
+                        {
+                            // Actions
+                            targets: -1,
+                            title: '{{ __('locale.labels.actions') }}',
+                            orderable: false,
+                            render: function (data, type, full) {
+                                return (
+                                    '<span class="action-delete text-danger pe-1 cursor-pointer" data-id=' + full['uid'] + '>' +
+                                    feather.icons['trash'].toSvg({class: 'font-medium-4'}) +
+                                    '</span>'
+                                );
+                            }
                         }
-                    }
-                },
-                aLengthMenu: [[10, 20, 50, 100], [10, 20, 50, 100]],
-                select: {
-                    style: "multi"
-                },
-                order: [[2, "desc"]],
-                displayLength: 10,
-            });
+                    ],
+                    dom: '<"d-flex justify-content-between align-items-center mx-0 row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>t<"d-flex justify-content-between mx-0 row"<"col-sm-12 col-md-6"i><"col-sm-12 col-md-6"p>>',
+
+                    language: {
+                        paginate: {
+                            // remove previous & next text from pagination
+                            previous: '&nbsp;',
+                            next: '&nbsp;'
+                        },
+                        sLengthMenu: "_MENU_",
+                        sZeroRecords: "{{ __('locale.datatables.no_results') }}",
+                        sSearch: "{{ __('locale.datatables.search') }}",
+                        sProcessing: "{{ __('locale.datatables.processing') }}",
+                        sInfo: "{{ __('locale.datatables.showing_entries', ['start' => '_START_', 'end' => '_END_', 'total' => '_TOTAL_']) }}"
+                    },
+                    responsive: {
+                        details: {
+                            display: $.fn.dataTable.Responsive.display.modal({
+                                header: function (row) {
+                                    let data = row.data();
+                                    return 'Details of ' + data['number'];
+                                }
+                            }),
+                            type: 'column',
+                            renderer: function (api, rowIdx, columns) {
+                                let data = $.map(columns, function (col) {
+                                    return col.title !== '' // ? Do not show row in modal popup if title is blank (for check box)
+                                        ? '<tr data-dt-row="' +
+                                        col.rowIdx +
+                                        '" data-dt-column="' +
+                                        col.columnIndex +
+                                        '">' +
+                                        '<td>' +
+                                        col.title +
+                                        ':' +
+                                        '</td> ' +
+                                        '<td>' +
+                                        col.data +
+                                        '</td>' +
+                                        '</tr>'
+                                        : '';
+                                }).join('');
+
+                                return data ? $('<table class="table"/>').append('<tbody>' + data + '</tbody>') : false;
+                            }
+                        }
+                    },
+                    aLengthMenu: [[10, 20, 50, 100], [10, 20, 50, 100]],
+                    select: {
+                        style: "multi"
+                    },
+                    order: [[2, "desc"]],
+                    displayLength: 10,
+                });
 
             // On Delete
             Table.delegate(".action-delete", "click", function (e) {

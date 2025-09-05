@@ -19,9 +19,9 @@
 
     $factory->define(Reports::class, function (Faker $faker) {
 
-        $sendBy   = collect(['to', 'from', 'api']);
-        $smsTypes = collect(['plain', 'mms', 'voice', 'viber', 'whatsapp', 'otp']);
-        $status   = collect(['Delivered', 'Enroute', 'Undelivered', 'Expired', 'Rejected', 'Accepted', 'Skipped', 'Failed']);
+        $direction = collect(['incoming', 'outgoing', 'api']);
+        $smsTypes  = collect(['plain', 'mms', 'voice', 'viber', 'whatsapp', 'otp']);
+        $status    = collect(['Delivered', 'Enroute', 'Undelivered', 'Expired', 'Rejected', 'Accepted', 'Skipped', 'Failed']);
 
         return [
             'uid'               => uniqid(),
@@ -32,7 +32,7 @@
             'sms_type'          => $smsTypes->random(),
             'status'            => $status->random(),
             'customer_status'   => $status->random(),
-            'send_by'           => $sendBy->random(),
+            'direction'         => $direction->random(),
             'sms_count'         => 1,
             'cost'              => 1,
             'sending_server_id' => 219,

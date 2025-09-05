@@ -97,6 +97,16 @@
                                     </tr>
 
                                     <tr>
+                                        <td> {{ __('locale.labels.tax') }} ({{ \App\Library\Tool::calculateTaxPercentage($totalAmount,$taxAmount) }}%) </td>
+                                        <td> {{ \App\Library\Tool::format_price($taxAmount, $subscription->plan->currency->format) }} </td>
+                                    </tr>
+
+                                    <tr>
+                                        <td> {{ __('locale.labels.total_price') }}  </td>
+                                        <td> {{ \App\Library\Tool::format_price($totalAmount, $subscription->plan->currency->format) }} </td>
+                                    </tr>
+
+                                    <tr>
                                         <td> {{ __('locale.labels.renew') }} </td>
                                         <td> {{ __('locale.labels.every') }} {{ $subscription->plan->displayFrequencyTime() }} </td>
                                     </tr>

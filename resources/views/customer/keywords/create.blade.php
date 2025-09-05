@@ -127,7 +127,9 @@
                                             <div class="col-12">
                                                 <div class="mb-1">
                                                     <label for="reply_text" class="form-label">{{__('locale.keywords.reply_text_recipient')}}</label>
-                                                    <textarea class="form-control" id="reply_text" rows="3" name="reply_text">{{old('reply_text')}}</textarea>
+                                                    <textarea class="form-control" id="reply_text" rows="3"
+                                                              placeholder="{{ __('locale.labels.type_message') }}"
+                                                              name="reply_text">{{old('reply_text')}}</textarea>
 
                                                     @error('reply_text')
                                                     <p><small class="text-danger"> {{ $message }}</small></p>
@@ -140,7 +142,9 @@
                                             <div class="col-12">
                                                 <div class="mb-1">
                                                     <label for="reply_voice" class="form-label">{{__('locale.keywords.reply_voice_recipient')}}</label>
-                                                    <textarea class="form-control" id="reply_voice" rows="3" name="reply_voice">{{old('reply_voice')}}</textarea>
+                                                    <textarea class="form-control" id="reply_voice"
+                                                              placeholder="{{ __('locale.labels.type_message') }}"
+                                                              rows="3" name="reply_voice">{{old('reply_voice')}}</textarea>
 
                                                     @error('reply_voice')
                                                     <p><small class="text-danger"> {{ $message }}</small></p>

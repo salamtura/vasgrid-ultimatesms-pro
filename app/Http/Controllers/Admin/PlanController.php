@@ -132,18 +132,19 @@
                     $nestedData['responsive_id'] = '';
                     $nestedData['uid']           = $plan->uid;
                     $nestedData['plan_name']     = $plan->name;
-                    $nestedData['name']          = "<div>
-                                                        <p class='fw-bold'> $plan->name </p>
-                                                        <p class='text-muted'>" . __('locale.plans.subscriber_count', ['count' => $plan->customersCount()]) . '</p>
-                                                   </div>';
-                    $nestedData['price']         = "<div>
-                                                        <p class='fw-bold'>" . Tool::format_price($plan->price, $plan->currency->format) . " </p>
-                                                        <p class='text-muted'>" . $plan->displayFrequencyTime() . '</p>
+                    $nestedData['name']          = "<div class='d-flex flex-column'>
+                                                        <span class='emp_name text-truncate fw-bold'> $plan->name </span>
+                                                        <small class='emp_post text-truncate text-muted'>" . __('locale.plans.subscriber_count', ['count' => $plan->customersCount()]) . '</small>
                                                    </div>';
 
-                    $nestedData['sending_credit'] = "<div>
-                                                        <p class='fw-bold'>" . $plan->displayTotalQuota() . " </p>
-                                                        <p class='text-muted'>" . __('locale.sending_servers.sending_credit') . '</p>
+                    $nestedData['price'] = "<div class='d-flex flex-column'>
+                                                        <span class='emp_name text-truncate fw-bold'>" . Tool::format_price($plan->price, $plan->currency->format) . " </span>
+                                                        <small class='emp_post text-truncate text-muted'>" . $plan->displayFrequencyTime() . "</small>
+                                                   </div>";
+
+                    $nestedData['sending_credit'] = "<div class='d-flex flex-column'>
+                                                        <span class='emp_name text-truncate fw-bold'>" . $plan->displayTotalQuota() . " </span>
+                                                        <small class='emp_post text-truncate text-muted'>" . __('locale.sending_servers.sending_credit') . '</small>
                                                    </div>';
 
                     $copy   = __('locale.buttons.copy');
@@ -790,7 +791,7 @@
             $breadcrumbs = [
                 ['link' => url(config('app.admin_path') . '/dashboard'), 'name' => __('locale.menu.Dashboard')],
                 ['link' => url(config('app.admin_path') . '/plans'), 'name' => __('locale.menu.Plans')],
-                ['name' => __('locale.buttons.add_coverage')],
+                ['name' => __('locale.buttons.update_coverage')],
             ];
 
             $options         = json_decode($coverage->options, true);
@@ -853,9 +854,8 @@
          *
          *
          * @throws AuthorizationException
-         * @throws GeneralException
          */
-        public function activeCoverageToggle(PlansCoverageCountries $coverage): JsonResponse
+        public function activeCoverageToggle(Plan $plan, PlansCoverageCountries $coverage): JsonResponse
         {
             if (config('app.stage') == 'demo') {
                 return response()->json([
@@ -874,7 +874,11 @@
                     ]);
                 }
 
-                throw new GeneralException(__('locale.exceptions.something_went_wrong'));
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => __('locale.exceptions.something_went_wrong'),
+                ]);
+
             } catch (ModelNotFoundException $exception) {
                 return response()->json([
                     'status'  => 'error',
@@ -954,7 +958,6 @@
         }
 
         /*Version 3.9*/
-
         public function updateCreditPrice(Plan $plan, Request $request)
         {
             if (config('app.stage') == 'demo') {
@@ -1040,6 +1043,109 @@
                 'status'  => 'error',
                 'message' => __('locale.exceptions.something_went_wrong'),
             ]);
+        }
+
+
+        public function coverageBulkActions(Plan $plan, Request $request)
+        {
+
+            if (config('app.stage') == 'demo') {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            $action = $request->get('action');
+            $ids    = $request->get('ids');
+
+            switch ($action) {
+
+                case 'enable':
+
+                    $this->authorize('manage plans');
+
+                    $this->plans->batchCoverageEnable($plan, $ids);
+
+                    return response()->json([
+                        'status'  => 'success',
+                        'message' => __('locale.plans.enabled_countries'),
+                    ]);
+
+                case 'disable':
+
+                    $this->authorize('manage plans');
+
+                    $this->plans->batchCoverageDisable($plan, $ids);
+
+                    return response()->json([
+                        'status'  => 'success',
+                        'message' => __('locale.plans.disable_countries'),
+                    ]);
+
+                case 'delete':
+                    $this->authorize('manage plans');
+
+                    $this->plans->batchCoverageDelete($plan, $ids);
+
+                    return response()->json([
+                        'status'  => 'success',
+                        'message' => __('locale.plans.deleted_countries'),
+                    ]);
+            }
+
+            return response()->json([
+                'status'  => 'error',
+                'message' => __('locale.exceptions.invalid_action'),
+            ]);
+
+        }
+
+        public function calculateSMSUnits(Request $request)
+        {
+            $price  = floatval($request->price);
+            $planId = $request->plan_id;
+
+            $creditPrice = PlanSendingCreditPrice::where('plan_id', $planId)
+                ->orderBy('unit_from')
+                ->first();
+
+            if ( ! $creditPrice) {
+                return response()->json(['success' => false, 'message' => 'Pricing information not found for this plan.']);
+            }
+
+            $perCreditCost = floatval($creditPrice->per_credit_cost);
+            if ($perCreditCost <= 0) {
+                return response()->json(['success' => false, 'message' => 'Invalid pricing data found.']);
+            }
+
+            $smsUnits = ceil($price / $perCreditCost);
+
+            return response()->json(['success' => true, 'units' => $smsUnits, 'per_credit_cost' => __('locale.labels.per_unit_price') . ': ' . $perCreditCost]);
+        }
+
+
+        public function calculateSMSPrice(Request $request)
+        {
+            $units  = intval($request->units);
+            $planId = $request->plan_id;
+
+            $creditPrice = PlanSendingCreditPrice::where('plan_id', $planId)
+                ->orderBy('unit_from')
+                ->first();
+
+            if ( ! $creditPrice) {
+                return response()->json(['success' => false, 'message' => 'Pricing information not found for this plan.']);
+            }
+
+            $perCreditCost = floatval($creditPrice->per_credit_cost);
+            if ($perCreditCost <= 0) {
+                return response()->json(['success' => false, 'message' => 'Invalid pricing data found.']);
+            }
+
+            $totalPrice = $units * $perCreditCost;
+
+            return response()->json(['success' => true, 'price' => number_format($totalPrice, 2), 'per_credit_cost' => __('locale.labels.per_unit_price') . ': ' . $perCreditCost]);
         }
 
     }

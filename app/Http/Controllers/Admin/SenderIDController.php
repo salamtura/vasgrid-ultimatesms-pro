@@ -6,6 +6,7 @@
     use App\Http\Requests\SenderID\StoreSenderidPlan;
     use App\Http\Requests\SenderID\StoreSenderidRequest;
     use App\Http\Requests\SenderID\UpdateSenderidRequest;
+    use App\Http\Requests\SenderID\UpdateSenderidStatusRequest;
     use App\Library\Tool;
     use App\Models\Currency;
     use App\Models\Senderid;
@@ -131,32 +132,50 @@
                         $assign_to = "<a href='$customer_profile' class='text-primary mr-1'>$customer_name</a>";
                     }
 
-                    if ($senderid->status == 'active') {
+                    if ($senderid->status == Senderid::STATUS_ACTIVE) {
                         $status = '<span class="badge bg-success text-uppercase">' . __('locale.labels.active') . '</span>';
-                    } else if ($senderid->status == 'pending') {
+                    } else if ($senderid->status == Senderid::STATUS_PENDING) {
                         $status = '<span class="badge bg-primary text-uppercase">' . __('locale.labels.pending') . '</span>';
-                    } else if ($senderid->status == 'payment_required') {
+                    } else if ($senderid->status == Senderid::STATUS_PAYMENT_REQUIRED) {
                         $status = '<span class="badge bg-info text-uppercase">' . __('locale.labels.payment_required') . '</span>';
-                    } else if ($senderid->status == 'expired') {
+                    } else if ($senderid->status == Senderid::STATUS_EXPIRED) {
                         $status = '<span class="badge bg-warning text-uppercase">' . __('locale.labels.expired') . '</span>';
+                    } else if ($senderid->status == Senderid::STATUS_INACTIVE) {
+                        $status = '<span class="badge bg-secondary text-uppercase">' . __('locale.labels.inactive') . '</span>';
                     } else {
-                        $status = '<span class="badge bg-danger text-uppercase">' . __('locale.labels.block') . '</span>';
+                        $status = '<span class="badge bg-danger text-uppercase">' . __('locale.labels.blocked') . '</span>';
                     }
 
-                    $nestedData['responsive_id'] = '';
-                    $nestedData['avatar']        = route('admin.customers.avatar', $senderid->user->uid);
-                    $nestedData['created_at']    = __('locale.labels.created_at') . ': ' . Tool::formatDateTime($senderid->created_at);
-                    $nestedData['email']         = $senderid->user->email;
-                    $nestedData['uid']           = $senderid->uid;
-                    $nestedData['sender_id']     = $senderid->sender_id;
-                    $nestedData['user_id']       = $assign_to;
-                    $nestedData['price']         = "<div>
-                                                        <p class='text-bold-600'>" . Tool::format_price($senderid->price, $senderid->currency->format) . " </p>
-                                                        <p class='text-muted'>" . $senderid->displayFrequencyTime() . "</p>
+                    $status_values = in_array($senderid->status, [Senderid::STATUS_ACTIVE, Senderid::STATUS_BLOCKED])
+                        ? [Senderid::STATUS_PENDING, Senderid::STATUS_INACTIVE, Senderid::STATUS_PAYMENT_REQUIRED, Senderid::STATUS_EXPIRED]
+                        : [Senderid::STATUS_PENDING, Senderid::STATUS_INACTIVE, Senderid::STATUS_BLOCKED, Senderid::STATUS_PAYMENT_REQUIRED, Senderid::STATUS_EXPIRED];
+
+                    $status_dropdown_list = collect($status_values)->map(function ($status) {
+                        return [
+                            'value' => $status,
+                            'label' => __('locale.labels.' . $status),
+                        ];
+                    })->toArray();
+
+
+                    $nestedData['responsive_id']        = '';
+                    $nestedData['avatar']               = route('admin.customers.avatar', $senderid->user->uid);
+                    $nestedData['email']                = $senderid->user->email;
+                    $nestedData['uid']                  = $senderid->uid;
+                    $nestedData['sender_id']            = $senderid->sender_id;
+                    $nestedData['user_id']              = $assign_to;
+                    $nestedData['created_at']           = __('locale.labels.created_at') . ': ' . Tool::formatDateTime($senderid->created_at);
+                    $nestedData['price']         = "<div class='d-flex flex-column'>
+                                                        <span class='emp_name text-truncate fw-bold'>" . Tool::format_price($senderid->price, $senderid->currency->format) . " </span>
+                                                        <small class='emp_post text-truncate text-muted'>" . $senderid->displayFrequencyTime() . "</small>
                                                    </div>";
-                    $nestedData['status']        = $status;
-                    $nestedData['edit']          = $show;
-                    $data[]                      = $nestedData;
+                    $nestedData['status']               = $status;
+                    $nestedData['actual_status']        = $senderid->status;
+                    $nestedData['can_activate']         = in_array($senderid->status, [Senderid::STATUS_BLOCKED, Senderid::STATUS_EXPIRED, Senderid::STATUS_PENDING, Senderid::STATUS_PAYMENT_REQUIRED, Senderid::STATUS_INACTIVE]);
+                    $nestedData['can_block']            = in_array($senderid->status, [Senderid::STATUS_ACTIVE, Senderid::STATUS_EXPIRED, Senderid::STATUS_PENDING, Senderid::STATUS_PAYMENT_REQUIRED, Senderid::STATUS_INACTIVE]);
+                    $nestedData['status_dropdown_list'] = $status_dropdown_list;
+                    $nestedData['edit']                 = $show;
+                    $data[]                             = $nestedData;
 
                 }
             }
@@ -172,7 +191,6 @@
             exit();
 
         }
-
 
         /**
          * @return Application|Factory|View
@@ -615,6 +633,33 @@
                 'message' => __('locale.plans.plan_successfully_deleted'),
             ]);
 
+        }
+
+        /*Version 3.11*/
+
+
+        /**
+         * @param Senderid                    $senderid
+         * @param UpdateSenderidStatusRequest $request
+         *
+         * @return JsonResponse
+         */
+
+        public function updateStatus(Senderid $senderid, UpdateSenderidStatusRequest $request): JsonResponse
+        {
+            if (config('app.stage') == 'demo') {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Sorry! This option is not available in demo mode',
+                ]);
+            }
+
+            $this->sender_ids->update($senderid, $request->except('_token'), $senderid::billingCycleValues());
+
+            return response()->json([
+                'status'  => 'success',
+                'message' => __('locale.sender_id.sender_id_successfully_updated'),
+            ]);
         }
 
     }

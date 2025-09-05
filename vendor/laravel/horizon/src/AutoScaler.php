@@ -77,11 +77,18 @@ class AutoScaler
     protected function timeToClearPerQueue(Supervisor $supervisor, Collection $pools)
     {
         return $pools->mapWithKeys(function ($pool, $queue) use ($supervisor) {
-            $size = $this->queue->connection($supervisor->options->connection)->readyNow($queue);
+            $queues = collect(explode(',', $queue))->map(function ($_queue) use ($supervisor) {
+                $size = $this->queue->connection($supervisor->options->connection)->readyNow($_queue);
+
+                return [
+                    'size' => $size,
+                    'time' => ($size * $this->metrics->runtimeForQueue($_queue)),
+                ];
+            });
 
             return [$queue => [
-                'size' => $size,
-                'time' => ($size * $this->metrics->runtimeForQueue($queue)),
+                'size' => $queues->sum('size'),
+                'time' => $queues->sum('time'),
             ]];
         });
     }
@@ -99,6 +106,15 @@ class AutoScaler
         $totalJobs = $queues->sum('size');
 
         return $queues->mapWithKeys(function ($timeToClear, $queue) use ($supervisor, $timeToClearAll, $totalJobs) {
+            if (! $supervisor->options->balancing()) {
+                $targetProcesses = min(
+                    $supervisor->options->maxProcesses,
+                    max($supervisor->options->minProcesses, $timeToClear['size'])
+                );
+
+                return [$queue => $targetProcesses];
+            }
+
             if ($timeToClearAll > 0 &&
                 $supervisor->options->autoScaling()) {
                 $numberOfProcesses = $supervisor->options->autoScaleByNumberOfJobs()

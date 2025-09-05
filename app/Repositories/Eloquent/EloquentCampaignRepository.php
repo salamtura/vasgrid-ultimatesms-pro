@@ -4,8 +4,10 @@
 
     use App\Jobs\ImportCampaign;
     use App\Library\SMSCounter;
+    use App\Library\SpinText;
     use App\Library\Tool;
     use App\Models\Blacklists;
+    use App\Models\BlockSenderId;
     use App\Models\Campaigns;
     use App\Models\CampaignsList;
     use App\Models\CampaignsSenderid;
@@ -22,6 +24,7 @@
     use App\Models\ScheduleMessage;
     use App\Models\Senderid;
     use App\Models\SendingServer;
+    use App\Models\SendingServerBasedPricingPlans;
     use App\Models\SpamWord;
     use App\Models\Templates;
     use App\Models\TrackingLog;
@@ -122,9 +125,6 @@
                 ]);
             }
 
-            // Decode the options
-            $priceOption = json_decode($coverage['options'], true);
-
             // Define a map of $sms_type to sending server relationships
             $smsTypeToServerMap = [
                 'unicode'  => 'plain',
@@ -182,6 +182,26 @@
                     'status'  => 'error',
                     'message' => 'Number contains in the blacklist',
                 ]);
+            }
+
+            if (Tool::containsSpintaxPattern($message)) {
+                $spintax = new SpinText();
+                $message = $spintax->process($message);
+            }
+
+            // Decode the options
+            $priceOption = json_decode($coverage['options'], true);
+
+            if (config('app.gateway_wise_billing')) {
+                $getCoverage = SendingServerBasedPricingPlans::where('sending_server', $sending_server->id)->where('country_id', $country->id)->first();
+                if ( ! $getCoverage) {
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => "Permission to send an SMS has not been enabled for the region indicated by the 'To' number: " . $input['country_code'] . $input['recipient'],
+                    ]);
+                }
+
+                $priceOption = json_decode($getCoverage->options, true);
             }
 
             $sms_counter  = new SMSCounter();
@@ -254,6 +274,14 @@
                 $preparedData['dlt_template_id'] = $input['dlt_template_id'];
             }
 
+            if (isset($user->dlt_entity_id)) {
+                $preparedData['dlt_entity_id'] = $user->dlt_entity_id;
+            }
+
+            if (isset($user->dlt_telemarketer_id)) {
+                $preparedData['dlt_telemarketer_id'] = $user->dlt_telemarketer_id;
+            }
+
             $data = null;
 
             switch ($sms_type) {
@@ -322,19 +350,20 @@
                         ]);
 
                         if ( ! $chatbox->exists) {
-                            if (isset($input['reply_by_customer'])) {
-                                $chatbox->reply_by_customer = true;
-                            }
-
+                            $chatbox->reply_by_customer = false;
                             $chatbox->save();
                         }
 
                         ChatBoxMessage::create([
                             'box_id'            => $chatbox->id,
                             'message'           => $message,
-                            'send_by'           => 'from',
+                            'direction'         => Reports::DIRECTION_OUTGOING,
                             'sms_type'          => 'plain',
                             'sending_server_id' => $sending_server->id,
+                        ]);
+
+                        $chatbox->update([
+                            'reply_by_customer' => false,
                         ]);
                     }
 
@@ -668,6 +697,17 @@
 
             if ($camp) {
 
+                $getCount = $new_campaign->subscribersToSend()->count();
+                if ($getCount == 0) {
+                    $new_campaign->delete();
+
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => __('locale.campaigns.contact_not_found'),
+                    ]);
+                }
+
+
                 try {
                     $new_campaign->execute();
 
@@ -877,6 +917,14 @@
                     $sender_id           = $input['sender_id'];
                     $input['originator'] = 'sender_id';
                 }
+            }
+
+
+            if (isset($sender_id) && isset($input['originator']) && $input['originator'] == 'sender_id' && is_array($sender_id) && BlockSenderId::where('sender_id', $sender_id['0'])->exists()) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => __('locale.block_senderid.sender_id_blocked', ['sender_id' => $sender_id['0']]),
+                ], 403);
             }
 
             return response()->json([
@@ -1114,6 +1162,14 @@
                                 $preparedData['dlt_template_id'] = $input['dlt_template_id'];
                             }
 
+                            if (isset($user->dlt_entity_id)) {
+                                $preparedData['dlt_entity_id'] = $user->dlt_entity_id;
+                            }
+
+                            if (isset($user->dlt_telemarketer_id)) {
+                                $preparedData['dlt_telemarketer_id'] = $user->dlt_telemarketer_id;
+                            }
+
                             $preparedData['api_key'] = $input['api_key'];
                             $prepareForTemplateTag[] = $preparedData;
 
@@ -1153,7 +1209,7 @@
                     $data['from']           = $data['sender_id'];
                     $data['to']             = $data['phone'];
                     $data['sending_server'] = $data['sending_server']->id;
-                    $data['send_by']        = 'api';
+                    $data['direction']      = Reports::DIRECTION_API;
                     $schedule_date          = $input['schedule_date'] . ' ' . $input['schedule_time'];
                     $data['schedule_on']    = Tool::systemTimeFromString($schedule_date, $input['timezone']);
 
@@ -1412,6 +1468,7 @@
 
         /**
          * Pause the Campaign
+         * @throws Exception
          */
         public function pause(Campaigns $campaign): JsonResponse
         {
@@ -1419,12 +1476,15 @@
             $campaign->cancelAndDeleteJobs();
 
             $campaign->status = Campaigns::STATUS_PAUSED;
+            $campaign->reason = __('locale.campaigns.campaign_paused_by_user');
             if ( ! $campaign->save()) {
                 return response()->json([
                     'status'  => 'error',
                     'message' => __('locale.exceptions.something_went_wrong'),
                 ]);
             }
+
+            $campaign->logger()->warning('Campaign paused by ' . Auth::user()->displayName());
 
             return response()->json([
                 'status'  => 'success',
@@ -1434,6 +1494,7 @@
 
         /**
          * Restart the Campaign
+         * @throws Throwable
          */
         public function restart(Campaigns $campaign): JsonResponse
         {
@@ -1471,11 +1532,11 @@
 
         /**
          * Resend the Campaign
+         * @throws Throwable
          */
         public function resend(Campaigns $campaign): JsonResponse
         {
             TrackingLog::where('campaign_id', $campaign->id)->where('customer_id', Auth::user()->id)->where('status', 'not like', '%Delivered%')->delete();
-            Reports::where('campaign_id', $campaign->id)->where('user_id', Auth::user()->id)->where('status', 'not like', '%Delivered%')->delete();
 
             $campaign->execute();
 
@@ -2049,6 +2110,13 @@
 
             } else if (isset($input['sender_id'])) {
                 $sender_id = $input['sender_id'];
+            }
+
+            if (BlockSenderId::where('sender_id', $sender_id)->exists()) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => __('locale.block_senderid.sender_id_blocked', ['sender_id' => $sender_id]),
+                ], 403);
             }
 
             return response()->json([

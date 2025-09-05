@@ -102,10 +102,43 @@
 
     /*Version 3.10.0*/
     Route::any('inbound/notifyre', 'Customer\DLRController@inboundNotifyre')->name('inbound.notifyre');
+    Route::any('inbound/smsgateway', 'Customer\DLRController@inboundSMSGateway')->name('inbound.smsgateway');
+    Route::any('inbound/ejoin', 'Customer\DLRController@inboundEjoin')->name('inbound.ejoin');
+    Route::any('inbound/txtria', 'Customer\DLRController@inboundTxTRIA')->name('inbound.txtria');
 
+    /*Version 3.11.0*/
+    Route::any('inbound/d7networks', 'Customer\DLRController@inboundD7networks')->name('inbound.d7networks');
+    Route::any('inbound/diafaan', 'Customer\DLRController@inboundDiafaan')->name('inbound.diafaan');
 
     Route::get('contacts/{contact}/unsubscribe-url', 'Customer\ContactsController@unsubscribeURL')->name('contacts.unsubscribe_url');
     Route::post('contacts/{contact}/unsubscribe-url', 'Customer\ContactsController@postUnsubscribeURL');
+
+    Route::any('inbound/webhook/{user}', 'Customer\DLRController@inboundReceiveWebhook')->name('inbound.webhook');
+
+
+    /*Version 3.12.0*/
+    Route::any('dlr/closum', 'Customer\DLRController@dlrClosum')->name('dlr.closum');
+    Route::any('inbound/demo', 'Customer\DLRController@inboundDemo')->name('inbound.demo');
+
+
+    /*Version 3.13.0*/
+    Route::any('inbound/textgrid', 'Customer\DLRController@inboundTextGrid')->name('inbound.textgrid');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Privacy Policies & Terms of Use
+    |--------------------------------------------------------------------------
+    |
+    |
+    |
+    */
+
+    Route::get('terms-of-use', 'PublicController@termsOfUse')->name('terms-of-use');
+    Route::get('privacy-policy', 'PublicController@privacyPolicy')->name('privacy-policy');
+
+
+    Route::get('assets/{dirname}/{basename}', 'PublicController@asset')
+        ->name('public.asset');
 
     /*
     |--------------------------------------------------------------------------

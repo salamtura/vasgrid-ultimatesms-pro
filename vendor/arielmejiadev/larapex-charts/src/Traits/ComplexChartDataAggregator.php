@@ -6,14 +6,14 @@ trait ComplexChartDataAggregator
 {
     public function addData(string $name, array $data) :self
     {
-        $dataset = json_decode($this->dataset);
+        $this->dataset = json_decode($this->dataset);
 
-        $dataset[] = [
+        $this->dataset[] = [
             'name' => $name,
             'data' => $data
         ];
 
-        $this->dataset = json_encode($dataset);
+        $this->dataset = json_encode($this->dataset);
 
         return $this;
     }

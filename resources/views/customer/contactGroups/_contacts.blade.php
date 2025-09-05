@@ -72,8 +72,10 @@
                                 data-feather="copy"></i> {{ __('locale.buttons.copy') }}</a>
                     <a class="dropdown-item bulk-move" href="#"><i
                                 data-feather="move"></i> {{ __('locale.buttons.move') }}</a>
-                    <a class="dropdown-item bulk-delete" href="#"><i
-                                data-feather="trash"></i> {{ __('locale.datatables.bulk_delete') }}</a>
+                    @if(Auth::user()->can('delete_contact'))
+                        <a class="dropdown-item bulk-delete" href="#"><i
+                                    data-feather="trash"></i> {{ __('locale.datatables.bulk_delete') }}</a>
+                    @endif
                 </div>
             </div>
         @endcan
@@ -94,9 +96,9 @@
             </div>
 
             <div class="btn-group  me-1">
-                <a href="{{ route('customer.contact.export', $contact->uid) }}"
-                   class="btn btn-info waves-light waves-effect fw-bold"> {{__('locale.buttons.export')}} <i
-                            data-feather="download"></i></a>
+                <button id="export-contact"
+                        class="btn btn-info waves-light waves-effect fw-bold"> {{__('locale.buttons.export')}} <i
+                            data-feather="download"></i></button>
             </div>
 
 
@@ -158,4 +160,69 @@
         </div>
     </div>
 
+</div>
+
+
+<div class="modal fade" id="exportContactModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalLabel"
+     aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <form method="post" action="{{route('customer.contact.export', $contact->uid)}}">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLabel">Overview</h5>
+                </div>
+                <div class="modal-body">
+
+                    @csrf
+                    <div class="col-12">
+                        <div class="mb-1">
+                            <button type="button" id="select-all-btn" class="btn btn-primary btn-sm">
+                                <i data-feather="check-square"></i>&nbsp;{{__('locale.labels.select_all')}}
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="mb-1">
+                            <label for="contact_fields"
+                                   class="form-label required">{{ __('locale.contacts.contact_fields') }}</label>
+                            <select class="select2 form-select" name="contact_fields[]" multiple="multiple"
+                                    id="contact_fields" required>
+                                @foreach ($fields as $field)
+                                    <option value="{{ $field->tag }}"> {{ucwords($field->label)}}</option>
+                                @endforeach
+                            </select>
+
+                            @error('contact_fields')
+                            <p><small class="text-danger">{{ $message }}</small></p>
+                            @enderror
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="mb-1">
+                            <div class="form-check form-check-inline">
+                                <input type="checkbox" id="include_phone" name="include_phone" class="form-check-input"
+                                       value="true" checked>
+                                <label class="form-check-label" for="include_phone">
+                                    {{ __('locale.contacts.force_export_phone_number') }}
+                                </label> &nbsp;
+
+                                <span role="button" data-bs-toggle="tooltip" data-bs-placement="top"
+                                      title="{{ __('locale.contacts.force_export_phone_number_help') }}"
+                                      data-tippy-id="customer.contacts.show.force_export_phone_number"><i
+                                            data-feather="info"></i></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="closeExportContact" type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i
+                                data-feather="x"></i> {{ __('locale.buttons.close') }}</button>
+                    <button type="submit" class="btn btn-primary"
+                            id="finalExportContact">{{ __('locale.buttons.export') }} <i data-feather="download"></i>
+                    </button>
+
+                </div>
+            </form>
+        </div>
+    </div>
 </div>

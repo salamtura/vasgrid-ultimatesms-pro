@@ -158,6 +158,8 @@
 
         'date_format' => env('APP_DATE_FORMAT', 'jS M y'),
 
+        'time_format' => env('APP_TIME_FORMAT', 'g:i A'),
+
         /*
         |--------------------------------------------------------------------------
         | Application Timezone
@@ -169,7 +171,7 @@
         |
         */
 
-        'version' => env('APP_VERSION', '3.8.0'),
+        'version' => env('APP_VERSION', '3.13.0'),
 
         /*
         |--------------------------------------------------------------------------
@@ -367,6 +369,31 @@
 
         /*
         |--------------------------------------------------------------------------
+        | Customer Import CSV File
+        |--------------------------------------------------------------------------
+        */
+
+        'customer_db_fields' => [
+            '--'                  => '--',
+            'first_name'          => 'First Name',
+            'last_name'           => 'Last Name',
+            'email'               => 'Email',
+            'password'            => 'Password',
+            'phone'               => 'Phone',
+            'timezone'            => 'Timezone',
+            'company'             => 'Company',
+            'website'             => 'Website',
+            'address'             => 'Address',
+            'city'                => 'City',
+            'state'               => 'State',
+            'postcode'            => 'Zip',
+            'tax_number'          => 'Tax ID',
+            'country'             => 'Country',
+        ],
+
+
+        /*
+        |--------------------------------------------------------------------------
         | TRAI - Distributed Ledger Technology (DLT)
         |--------------------------------------------------------------------------
         |
@@ -374,7 +401,7 @@
         |
         */
 
-        'trai_dlt'          => env('TRAI_DLT', false),
+        'trai_dlt'                => env('TRAI_DLT', false),
 
 
         /*
@@ -382,7 +409,24 @@
         | Import Batch Size
         |--------------------------------------------------------------------------
         */
-        'import_batch_size' => env('IMPORT_BATCH_SIZE', 9993),
+        'import_batch_size'       => env('IMPORT_BATCH_SIZE', 9993),
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Gateway Wise Billing
+        |--------------------------------------------------------------------------
+        */
+        'gateway_wise_billing'    => env('GATEWAY_WISE_BILLING', false),
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Maintenance Mode
+        |--------------------------------------------------------------------------
+        */
+        'maintenance_secret_path' => env('MAINTENANCE_SECRET_PATH', 'codeglen'),
+
 
         /*
         |--------------------------------------------------------------------------

@@ -31,7 +31,7 @@
 @section('content')
     <!-- Basic Vertical form layout section start -->
     <section id="basic-vertical-layouts">
-        <div class="row match-height">
+        <div class="row">
             <div class="col-md-6 col-12">
 
                 <div class="card">
@@ -580,6 +580,53 @@
 
 
             </div>
+
+
+            <div class="col-md-6 col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h4 class="card-title text-uppercase text-primary">{{ __('locale.plans.calculate_price') }}</h4>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+
+                            <div class="col-12">
+                                <div class="mb-1">
+                                    <label for="plain_sms_price"
+                                           class="form-label">{{ __('locale.plans.price') }}</label>
+                                    <div class="input-group input-group-merge mb-2">
+                                        <span class="input-group-text ">{{ str_replace('{PRICE}', '', $customer->customer->subscription->plan->currency->format) }}</span>
+                                        <input type="number" id="plain_sms_price" class="form-control">
+                                    </div>
+                                </div>
+
+
+                                <div class="col-12">
+                                    <div class="mb-1">
+                                        <label for="plain_sms_unit"
+                                               class="form-label">{{ __('locale.plans.unit_detection') }}</label>
+                                        <input type="text" id="plain_sms_unit"
+                                               class="form-control">
+
+                                        <div id="sms_loader"
+                                             class="spinner-border spinner-border-sm text-primary" role="status"
+                                             style="display: none;">
+                                            <span class="visually-hidden">{{ __('locale.labels.loading') }}...</span>
+                                        </div>
+
+                                        <small id="per_credit_cost" class="text-info d-none"></small>
+                                        <!-- Error message -->
+                                        <small id="sms_error" class="text-danger d-none"></small>
+                                        <!-- Error message -->
+                                    </div>
+                                </div>
+
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </section>
     <!-- // Basic Vertical form layout section end -->
@@ -628,6 +675,92 @@
                 width: '100%',
                 dropdownParent: $this.parent()
             });
+        });
+
+
+
+        $(document).ready(function () {
+          let debounceTimer;
+
+          function calculateFromPrice(price) {
+            let planId = {{ $customer->customer->subscription->plan->id }};
+
+            $('#sms_error').addClass('d-none');
+            $('#per_credit_cost').addClass('d-none');
+            $('#plain_sms_unit').val('');
+            $('#sms_loader').show();
+
+            $.ajax({
+              url: "{{ route('admin.plans.calculate.sms.units') }}",
+              type: "POST",
+              data: {price: price, plan_id: planId, _token: "{{csrf_token()}}"},
+              success: function (response) {
+                $('#sms_loader').hide();
+                if (response.success) {
+                  $('#plain_sms_unit').val(response.units);
+                  $('#per_credit_cost').text(response.per_credit_cost).removeClass('d-none');
+                } else {
+                  $('#sms_error').text(response.message).removeClass('d-none');
+                }
+              },
+              error: function () {
+                $('#sms_loader').hide();
+                $('#sms_error').text("{{ __('locale.exceptions.something_went_wrong') }}").removeClass('d-none');
+              }
+            });
+          }
+
+          function calculateFromUnits(units) {
+            let planId = {{ $customer->customer->subscription->plan->id }};
+
+            $('#sms_error').addClass('d-none');
+            $('#per_credit_cost').addClass('d-none');
+            $('#plain_sms_price').val('');
+            $('#sms_loader').show();
+
+            $.ajax({
+              url: "{{ route('admin.plans.calculate.sms.price') }}",
+              type: "POST",
+              data: {units: units, plan_id: planId, _token: "{{csrf_token()}}"},
+              success: function (response) {
+                $('#sms_loader').hide();
+                if (response.success) {
+                  $('#plain_sms_price').val(response.price);
+                  $('#per_credit_cost').text(response.per_credit_cost).removeClass('d-none');
+                } else {
+                  $('#sms_error').text(response.message).removeClass('d-none');
+                }
+              },
+              error: function () {
+                $('#sms_loader').hide();
+                $('#sms_error').text("{{ __('locale.exceptions.something_went_wrong') }}").removeClass('d-none');
+              }
+            });
+          }
+
+          // Debounced price input handling
+          $('#plain_sms_price').on('input', function () {
+            clearTimeout(debounceTimer);
+            let price = $(this).val();
+
+            if (price > 0) {
+              debounceTimer = setTimeout(function () {
+                calculateFromPrice(price);
+              }, 500);
+            }
+          });
+
+          // Debounced unit input handling
+          $('#plain_sms_unit').on('input', function () {
+            clearTimeout(debounceTimer);
+            let units = $(this).val();
+
+            if (units > 0) {
+              debounceTimer = setTimeout(function () {
+                calculateFromUnits(units);
+              }, 500);
+            }
+          });
         });
 
     </script>

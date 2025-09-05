@@ -2,6 +2,69 @@
 
 All notable changes to `laravel-html` will be documented in this file.
 
+## 3.11.3 - 2025-02-17
+
+### What's Changed
+
+* Laravel 12.x Compatibility by @laravel-shift in https://github.com/spatie/laravel-html/pull/251
+
+**Full Changelog**: https://github.com/spatie/laravel-html/compare/3.11.2...3.11.3
+
+## 3.11.2 - 2025-02-05
+
+### What's Changed
+
+* Radio buttons with value 0 are incorrectly marked as checked by @acarpio89 in https://github.com/spatie/laravel-html/pull/249
+
+### New Contributors
+
+* @acarpio89 made their first contribution in https://github.com/spatie/laravel-html/pull/249
+
+**Full Changelog**: https://github.com/spatie/laravel-html/compare/3.11.1...3.11.2
+
+## 3.11.1 - 2024-10-18
+
+### What's Changed
+
+* fix: Passing null to parameter #1 ($string) of type string is deprecated by @francoism90 in https://github.com/spatie/laravel-html/pull/244
+
+**Full Changelog**: https://github.com/spatie/laravel-html/compare/3.11.0...3.11.1
+
+## 3.11.0 - 2024-07-16
+
+### What's Changed
+
+* Add some attributes by @francoism90 in https://github.com/spatie/laravel-html/pull/239
+
+### New Contributors
+
+* @francoism90 made their first contribution in https://github.com/spatie/laravel-html/pull/239
+
+**Full Changelog**: https://github.com/spatie/laravel-html/compare/3.10.1...3.11.0
+
+## 3.10.1 - 2024-07-15
+
+### What's Changed
+
+* Fix value omitted when input created with no name by @raveren in https://github.com/spatie/laravel-html/pull/235
+* Fix value omitted when input created with no name by @raveren in https://github.com/spatie/laravel-html/pull/236
+* Fix for Select and model's relationships by @nikosv in https://github.com/spatie/laravel-html/pull/237
+
+### New Contributors
+
+* @nikosv made their first contribution in https://github.com/spatie/laravel-html/pull/237
+
+**Full Changelog**: https://github.com/spatie/laravel-html/compare/3.10.0...3.10.1
+
+## 3.10.0 - 2024-07-03
+
+### What's Changed
+
+* Update docs for name attribute by @bskl in https://github.com/spatie/laravel-html/pull/225
+* Add Conditionable trait: now `->when()` helper is available on all elements by @raveren in https://github.com/spatie/laravel-html/pull/234
+
+**Full Changelog**: https://github.com/spatie/laravel-html/compare/3.9.0...3.10.0
+
 ## 3.9.0 - 2024-04-25
 
 ### What's Changed

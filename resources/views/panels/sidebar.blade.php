@@ -1,5 +1,5 @@
 @php
-    $configData = Helper::applClasses();
+    $configData = \App\Helpers\Helper::applClasses();
 @endphp
 <div class="main-menu menu-fixed {{(($configData['theme'] === 'dark') || ($configData['theme'] === 'semi-dark')) ? 'menu-dark' : 'menu-light'}} menu-accordion menu-shadow" data-scroll-to-active="true">
     <div class="navbar-header">
@@ -72,6 +72,11 @@
                                 <a href="{{ $menu->url }}" class="d-flex align-items-center">
                                     <i data-feather="{{ $menu->icon }}"></i>
                                     <span class="menu-title text-truncate" data-i18n="{{ $translation }}">{{ __('locale.menu.'.$menu->name) }}</span>
+                                    @if (isset($menu->badge))
+                                            <?php $badgeClasses = 'badge rounded-pill badge-light-primary ms-auto me-1'; ?>
+                                        <span
+                                                class="{{ isset($menu->badgeClass) ? $menu->badgeClass : $badgeClasses }}">{{ __('locale.labels.'.$menu->badge) }}</span>
+                                    @endif
                                 </a>
                                 @if(isset($menu->submenu))
                                     @include('panels/submenu', ['menu' => $menu->submenu])

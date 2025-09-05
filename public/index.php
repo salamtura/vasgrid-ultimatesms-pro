@@ -1,8 +1,8 @@
 <?php
 
 $valid = true;
-if (phpversion() < "8.1.0") {
-    echo "ERROR: PHP 8.1.0 or higher is required.<br />";
+if (phpversion() < "8.2.0") {
+    echo "ERROR: PHP 8.2.0 or higher is required.<br />";
     exit(0);
 }
 

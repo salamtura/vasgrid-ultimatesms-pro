@@ -6,6 +6,9 @@
     use App\Http\Controllers\Controller;
     use App\Library\MPesa;
     use App\Library\MPGS;
+    use App\Library\NowPaymentsAPI;
+    use App\Models\AppConfig;
+    use App\Models\Country;
     use App\Models\Invoices;
     use App\Models\Keywords;
     use App\Models\Notifications;
@@ -37,10 +40,15 @@
     use net\authorize\api\contract\v1 as AnetAPI;
     use net\authorize\api\controller as AnetController;
     use Paynow\Payments\Paynow;
-    use PayPalCheckoutSdk\Core\PayPalHttpClient;
-    use PayPalCheckoutSdk\Core\ProductionEnvironment;
-    use PayPalCheckoutSdk\Core\SandboxEnvironment;
-    use PayPalCheckoutSdk\Orders\OrdersCaptureRequest;
+    use PaypalServerSdkLib\Authentication\ClientCredentialsAuthCredentialsBuilder;
+    use PaypalServerSdkLib\Environment;
+    use PaypalServerSdkLib\Exceptions\ApiException;
+    use PaypalServerSdkLib\Exceptions\OAuthProviderException;
+    use PaypalServerSdkLib\Logging\LoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\RequestLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\ResponseLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\PaypalServerSdkClientBuilder;
+    use Psr\Log\LogLevel;
     use Razorpay\Api\Api;
     use Razorpay\Api\Errors\SignatureVerificationError;
     use Selcom\ApigwClient\Client;
@@ -63,6 +71,21 @@
                 $payment_method = $request->get('payment_method');
             }
 
+            $user         = User::find($senderid->user_id);
+            $price        = $senderid->price;
+            $taxAmount    = 0;
+            $total_amount = $price;
+            $description  = __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id;
+            $country      = Country::where('name', $user->customer->country)->first();
+
+            if ($country) {
+                $taxRate = AppConfig::getTaxByCountry($country);
+                if ($taxRate > 0) {
+                    $taxAmount    = ($price * $taxRate) / 100;
+                    $total_amount = $price + $taxAmount;
+                }
+            }
+
             switch ($payment_method) {
                 case PaymentMethods::TYPE_PAYPAL:
                     $token = Session::get('paypal_payment_id');
@@ -72,78 +95,91 @@
                         if ($paymentMethod) {
                             $credentials = json_decode($paymentMethod->options);
 
-                            if ($credentials->environment == 'sandbox') {
-                                $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
-                            } else {
-                                $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
-                            }
-
-                            $client = new PayPalHttpClient($environment);
-
-                            $request = new OrdersCaptureRequest($token);
-                            $request->prefer('return=representation');
-
                             try {
-                                // Call API with your client and get a response for your call
-                                $response = $client->execute($request);
+                                $client = PaypalServerSdkClientBuilder::init()
+                                    ->clientCredentialsAuthCredentials(
+                                        ClientCredentialsAuthCredentialsBuilder::init(
+                                            $credentials->client_id,
+                                            $credentials->secret
+                                        )
+                                    );
 
-                                if ($response->statusCode == '201' && $response->result->status == 'COMPLETED' && isset($response->id)) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $senderid->user_id,
-                                        'currency_id'    => $senderid->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $senderid->price,
-                                        'type'           => Invoices::TYPE_SENDERID,
-                                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                        'transaction_id' => $response->id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                if ($credentials->environment == 'sandbox') {
+                                    $client->environment(Environment::SANDBOX);
+                                } else {
+                                    $client->environment(Environment::PRODUCTION);
+                                }
 
-                                    if ($invoice) {
-                                        $current                   = Carbon::now();
-                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
-                                        $senderid->status          = 'active';
-                                        $senderid->payment_claimed = true;
-                                        $senderid->save();
+// Add logging configuration and build the client
+                                $client = $client->loggingConfiguration(
+                                    LoggingConfigurationBuilder::init()
+                                        ->level(LogLevel::INFO)
+                                        ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                        ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                                )->build();
 
-                                        $this->createNotification('senderid', $senderid->sender_id, User::find($senderid->user_id)->displayName());
 
-                                        return redirect()->route('customer.senderid.index')->with([
-                                            'status'  => 'success',
-                                            'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                $collect = [
+                                    'id'     => $token,
+                                    'prefer' => 'return=minimal',
+                                ];
+
+                                try {
+                                    $response = $client->getOrdersController()->ordersCapture($collect);
+
+                                    if ($response->isSuccess() && ! empty($response->getResult()->getStatus()) && $response->getResult()->getStatus() == 'COMPLETED' && ! empty($response->getResult()->getId())) {
+
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->getResult()->getId(), $senderid->currency_id, Invoices::TYPE_SENDERID);
+
+                                        if ($invoice) {
+                                            $current                   = Carbon::now();
+                                            $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
+                                            $senderid->status          = 'active';
+                                            $senderid->payment_claimed = true;
+                                            $senderid->save();
+
+                                            $this->createNotification('senderid', $senderid->sender_id, User::find($senderid->user_id)->displayName());
+
+                                            return redirect()->route('customer.senderid.index')->with([
+                                                'status'  => 'success',
+                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            ]);
+                                        }
+
+                                        return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
+                                            'status'  => 'error',
+                                            'message' => __('locale.exceptions.something_went_wrong'),
                                         ]);
                                     }
 
-                                    return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
-                                        'status'  => 'error',
-                                        'message' => __('locale.exceptions.something_went_wrong'),
+                                    return redirect()->route('customer.senderid.index')->with([
+                                        'status'  => 'info',
+                                        'message' => __('locale.sender_id.payment_cancelled'),
                                     ]);
 
+                                } catch (ApiException $exception) {
+
+                                    return redirect()->route('customer.senderid.index')->with([
+                                        'status'  => 'error',
+                                        'message' => $exception->getMessage(),
+                                    ]);
                                 }
 
-                            } catch (Exception $ex) {
-                                return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
+                            } catch (OAuthProviderException $exception) {
+
+                                return redirect()->route('customer.senderid.index')->with([
                                     'status'  => 'error',
-                                    'message' => $ex->getMessage(),
+                                    'message' => $exception->getMessage(),
                                 ]);
                             }
-
-                            return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
-                                'status'  => 'info',
-                                'message' => __('locale.sender_id.payment_cancelled'),
-                            ]);
                         }
 
-                        return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
+                        return redirect()->route('customer.senderid.index')->with([
                             'status'  => 'error',
-                            'message' => __('locale.payment_gateways.not_found'),
+                            'message' => __('locale.exceptions.invalid_action'),
                         ]);
                     }
-
-                    return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
-                        'status'  => 'error',
-                        'message' => __('locale.exceptions.invalid_action'),
-                    ]);
+                    break;
 
                 case PaymentMethods::TYPE_CINETPAY:
 
@@ -206,20 +242,11 @@
                         if (is_array($result) && array_key_exists('code', $result) && array_key_exists('message', $result)) {
                             if ($result['code'] == '00') {
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => $senderid->user_id,
-                                    'currency_id'    => $senderid->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $senderid->price,
-                                    'type'           => Invoices::TYPE_SENDERID,
-                                    'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                    'transaction_id' => $transaction_id,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $transaction_id, $senderid->currency_id, Invoices::TYPE_SENDERID);
 
                                 if ($invoice) {
                                     $current                   = Carbon::now();
-                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                     $senderid->status          = 'active';
                                     $senderid->payment_claimed = true;
                                     $senderid->save();
@@ -270,20 +297,12 @@
 
                             if ($response->payment_status == 'paid') {
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => $senderid->user_id,
-                                    'currency_id'    => $senderid->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $senderid->price,
-                                    'type'           => Invoices::TYPE_SENDERID,
-                                    'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                    'transaction_id' => $response->payment_intent,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->payment_intent, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                 if ($invoice) {
                                     $current                   = Carbon::now();
-                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                     $senderid->status          = 'active';
                                     $senderid->payment_claimed = true;
                                     $senderid->save();
@@ -322,20 +341,13 @@
                 case PaymentMethods::TYPE_COINPAYMENTS:
                     $paymentMethod = PaymentMethods::where('status', true)->where('type', $payment_method)->first();
 
-                    $invoice = Invoices::create([
-                        'user_id'        => $senderid->user_id,
-                        'currency_id'    => $senderid->currency_id,
-                        'payment_method' => $paymentMethod->id,
-                        'amount'         => $senderid->price,
-                        'type'           => Invoices::TYPE_SENDERID,
-                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                        'transaction_id' => $senderid->uid,
-                        'status'         => Invoices::STATUS_PAID,
-                    ]);
+
+                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $senderid->uid, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                     if ($invoice) {
                         $current                   = Carbon::now();
-                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                         $senderid->status          = 'active';
                         $senderid->payment_claimed = true;
                         $senderid->save();
@@ -372,20 +384,13 @@
                                 $response = $paynow->pollTransaction($pollurl);
 
                                 if ($response->paid()) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $senderid->user_id,
-                                        'currency_id'    => $senderid->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $senderid->price,
-                                        'type'           => Invoices::TYPE_SENDERID,
-                                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                        'transaction_id' => $response->reference(),
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->reference(), $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                     if ($invoice) {
                                         $current                   = Carbon::now();
-                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                         $senderid->status          = 'active';
                                         $senderid->payment_claimed = true;
                                         $senderid->save();
@@ -437,20 +442,12 @@
 
                             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_INSTAMOJO)->first();
 
-                            $invoice = Invoices::create([
-                                'user_id'        => $senderid->user_id,
-                                'currency_id'    => $senderid->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $senderid->price,
-                                'type'           => Invoices::TYPE_SENDERID,
-                                'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                'transaction_id' => $request->get('payment_id'),
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('payment_id'), $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                             if ($invoice) {
                                 $current                   = Carbon::now();
-                                $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                 $senderid->status          = 'active';
                                 $senderid->payment_claimed = true;
                                 $senderid->save();
@@ -512,20 +509,12 @@
 
                         $paymentMethod = PaymentMethods::where('status', true)->where('type', 'payumoney')->first();
 
-                        $invoice = Invoices::create([
-                            'user_id'        => $senderid->user_id,
-                            'currency_id'    => $senderid->currency_id,
-                            'payment_method' => $paymentMethod->id,
-                            'amount'         => $senderid->price,
-                            'type'           => Invoices::TYPE_SENDERID,
-                            'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                            'transaction_id' => $txnid,
-                            'status'         => Invoices::STATUS_PAID,
-                        ]);
+                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $txnid, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                         if ($invoice) {
                             $current                   = Carbon::now();
-                            $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                            $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                             $senderid->status          = 'active';
                             $senderid->payment_claimed = true;
                             $senderid->save();
@@ -607,20 +596,12 @@ POSTXML;
                             if (isset($request->TransID) && isset($request->CCDapproval)) {
                                 $invoice_exist = Invoices::where('transaction_id', $request->TransID)->first();
                                 if ( ! $invoice_exist) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $senderid->user_id,
-                                        'currency_id'    => $senderid->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $senderid->price,
-                                        'type'           => Invoices::TYPE_SENDERID,
-                                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                        'transaction_id' => $request->TransID,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->TransID, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                     if ($invoice) {
                                         $current                   = Carbon::now();
-                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                         $senderid->status          = 'active';
                                         $senderid->payment_claimed = true;
                                         $senderid->save();
@@ -675,20 +656,12 @@ POSTXML;
                         if (isset($get_response) && is_array($get_response) && array_key_exists('status', $get_response)) {
                             if ($get_response['success'] == 0) {
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => $senderid->user_id,
-                                    'currency_id'    => $senderid->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $senderid->price,
-                                    'type'           => Invoices::TYPE_SENDERID,
-                                    'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                    'transaction_id' => $request->get('tx_reference'),
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('tx_reference'), $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                 if ($invoice) {
                                     $current                   = Carbon::now();
-                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                     $senderid->status          = 'active';
                                     $senderid->payment_claimed = true;
                                     $senderid->save();
@@ -726,20 +699,12 @@ POSTXML;
                     if (isset($request->status)) {
                         if ($request->status == 'SUCCESS') {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => $senderid->user_id,
-                                'currency_id'    => $senderid->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $senderid->price,
-                                'type'           => Invoices::TYPE_SENDERID,
-                                'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                'transaction_id' => $request->get('txnid'),
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('txnid'), $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                             if ($invoice) {
                                 $current                   = Carbon::now();
-                                $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                 $senderid->status          = 'active';
                                 $senderid->payment_claimed = true;
                                 $senderid->save();
@@ -771,13 +736,12 @@ POSTXML;
                         $credentials = json_decode($paymentMethod->options);
 
                         try {
-
                             if ($credentials->environment == 'sandbox') {
                                 $auth_url    = 'https://sandbox.payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             } else {
                                 $auth_url    = 'https://payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             }
 
                             $headers = [
@@ -827,9 +791,6 @@ POSTXML;
                                 curl_setopt($curl, CURLOPT_URL, $payment_url);
                                 curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
                                 curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-                                curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-                                curl_setopt($curl, CURLOPT_POST, 1);
-                                curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode(['order_id' => $request->get('order_id')]));
                                 curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
 
                                 $payment_data = curl_exec($curl);
@@ -862,20 +823,12 @@ POSTXML;
                                         ]);
                                     }
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $senderid->user_id,
-                                        'currency_id'    => $senderid->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $senderid->price,
-                                        'type'           => Invoices::TYPE_SENDERID,
-                                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                        'transaction_id' => $request->get('order_id'),
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('order_id'), $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                     if ($invoice) {
                                         $current                   = Carbon::now();
-                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                         $senderid->status          = 'active';
                                         $senderid->payment_claimed = true;
                                         $senderid->save();
@@ -933,20 +886,13 @@ POSTXML;
 
                             $invoice_exist = Invoices::where('transaction_id', $payment_id)->first();
                             if ( ! $invoice_exist) {
-                                $invoice = Invoices::create([
-                                    'user_id'        => $senderid->user_id,
-                                    'currency_id'    => $senderid->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $senderid->price,
-                                    'type'           => Invoices::TYPE_SENDERID,
-                                    'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                    'transaction_id' => $payment_id,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $payment_id, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                 if ($invoice) {
                                     $current                   = Carbon::now();
-                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                     $senderid->status          = 'active';
                                     $senderid->payment_claimed = true;
                                     $senderid->save();
@@ -1005,20 +951,13 @@ POSTXML;
 
                             if (isset($response) && is_array($response) && array_key_exists('data', $response) && array_key_exists('result', $response)) {
                                 if ($response['result'] == 'SUCCESS' && array_key_exists('0', $response['data']) && $response['data'][0]['payment_status'] == 'COMPLETED') {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $senderid->user_id,
-                                        'currency_id'    => $senderid->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $senderid->price,
-                                        'type'           => Invoices::TYPE_SENDERID,
-                                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                        'transaction_id' => $response['data'][0]['transid'],
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response['data'][0]['transid'], $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                     if ($invoice) {
                                         $current                   = Carbon::now();
-                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                         $senderid->status          = 'active';
                                         $senderid->payment_claimed = true;
                                         $senderid->save();
@@ -1102,20 +1041,12 @@ POSTXML;
                     if (isset($result->getData()->status) && isset($result->getData()->message)) {
                         if ($result->getData()->status == 'success') {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => $senderid->user_id,
-                                'currency_id'    => $senderid->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $senderid->price,
-                                'type'           => Invoices::TYPE_SENDERID,
-                                'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                'transaction_id' => $result->getData()->transaction_id,
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $result->getData()->transaction_id, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                             if ($invoice) {
                                 $current                   = Carbon::now();
-                                $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                 $senderid->status          = 'active';
                                 $senderid->payment_claimed = true;
                                 $senderid->save();
@@ -1166,20 +1097,12 @@ POSTXML;
 
                     }
 
-                    $invoice = Invoices::create([
-                        'user_id'        => $senderid->user_id,
-                        'currency_id'    => $senderid->currency_id,
-                        'payment_method' => $paymentMethod->id,
-                        'amount'         => $senderid->price,
-                        'type'           => Invoices::TYPE_SENDERID,
-                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                        'transaction_id' => $order_id,
-                        'status'         => Invoices::STATUS_PAID,
-                    ]);
+                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $order_id, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                     if ($invoice) {
                         $current                   = Carbon::now();
-                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                         $senderid->status          = 'active';
                         $senderid->payment_claimed = true;
                         $senderid->save();
@@ -1229,20 +1152,12 @@ POSTXML;
 
                             if ($data->InvoiceStatus == 'Paid') {
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => $senderid->user_id,
-                                    'currency_id'    => $senderid->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $senderid->price,
-                                    'type'           => Invoices::TYPE_SENDERID,
-                                    'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                    'transaction_id' => $data->InvoiceId,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $data->InvoiceId, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                 if ($invoice) {
                                     $current                   = Carbon::now();
-                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                     $senderid->status          = 'active';
                                     $senderid->payment_claimed = true;
                                     $senderid->save();
@@ -1315,20 +1230,12 @@ POSTXML;
                             if (is_array($data)) {
                                 if (array_key_exists('0', $data) && array_key_exists('status', $data[0]) && $data[0]['status'] == 'PAYMENT_SUCCESS') {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $senderid->user_id,
-                                        'currency_id'    => $senderid->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $senderid->price,
-                                        'type'           => Invoices::TYPE_SENDERID,
-                                        'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
-                                        'transaction_id' => $data[0]['id'],
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $data[0]['id'], $senderid->currency_id, Invoices::TYPE_SENDERID);
+
 
                                     if ($invoice) {
                                         $current                   = Carbon::now();
-                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                         $senderid->status          = 'active';
                                         $senderid->payment_claimed = true;
                                         $senderid->save();
@@ -1395,6 +1302,53 @@ POSTXML;
                         'message' => __('locale.payment_gateways.not_found'),
                     ]);
 
+                case PaymentMethods::TYPE_RAZORPAY:
+
+                    $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
+
+                    if ($paymentMethod) {
+
+                        $order_id  = Session::get('razorpay_payment_link_reference_id');
+                        $paymentId = $request->input('razorpay_payment_id');
+
+
+                        if (isset($order_id) && $order_id == $request->razorpay_payment_link_reference_id && empty($paymentId) === false && $request->razorpay_payment_link_status == 'paid' && $user) {
+
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $paymentId, $senderid->currency_id, Invoices::TYPE_SENDERID);
+
+                            if ($invoice) {
+                                $current                   = Carbon::now();
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
+                                $senderid->status          = 'active';
+                                $senderid->payment_claimed = true;
+                                $senderid->save();
+
+                                $this->createNotification('senderid', $senderid->sender_id, User::find($senderid->user_id)->displayName());
+
+                                return redirect()->route('customer.senderid.index')->with([
+                                    'status'  => 'success',
+                                    'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                ]);
+                            }
+
+                            return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
+                                'status'  => 'error',
+                                'message' => __('locale.exceptions.something_went_wrong'),
+                            ]);
+                        }
+
+                        return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
+                            'status'  => 'error',
+                            'message' => __('locale.exceptions.something_went_wrong'),
+                        ]);
+
+                    }
+
+                    return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
+                        'status'  => 'error',
+                        'message' => __('locale.payment_gateways.not_found'),
+                    ]);
+
             }
 
             return redirect()->route('customer.senderid.pay', $senderid->uid)->with([
@@ -1446,70 +1400,107 @@ POSTXML;
                 $price = $request->input('price');
             }
 
+            $total_amount = Session::get('total_amount');
+            if ($total_amount == null) {
+                $total_amount = $request->input('total_amount');
+            }
+
+            $tax_amount = Session::get('tax_amount');
+            if ($tax_amount == null) {
+                $tax_amount = $request->input('tax_amount');
+            }
+
+
             $user = User::find($user_id);
 
             if ($user) {
+                $description = __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit');
 
                 switch ($payment_method) {
                     case PaymentMethods::TYPE_PAYPAL:
                         $token = Session::get('paypal_payment_id');
-                        if ($request->input('token') == $token) {
+
+                        if ($request->get('token') == $token) {
                             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYPAL)->first();
 
                             if ($paymentMethod) {
                                 $credentials = json_decode($paymentMethod->options);
 
-                                if ($credentials->environment == 'sandbox') {
-                                    $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
-                                } else {
-                                    $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
-                                }
-
-                                $client = new PayPalHttpClient($environment);
-
-                                $request = new OrdersCaptureRequest($token);
-                                $request->prefer('return=representation');
-
                                 try {
-                                    // Call API with your client and get a response for your call
-                                    $response = $client->execute($request);
+                                    $client = PaypalServerSdkClientBuilder::init()
+                                        ->clientCredentialsAuthCredentials(
+                                            ClientCredentialsAuthCredentialsBuilder::init(
+                                                $credentials->client_id,
+                                                $credentials->secret
+                                            )
+                                        );
 
-                                    if ($response->statusCode == '201' && $response->result->status == 'COMPLETED' && isset($response->id)) {
+                                    if ($credentials->environment == 'sandbox') {
+                                        $client->environment(Environment::SANDBOX);
+                                    } else {
+                                        $client->environment(Environment::PRODUCTION);
+                                    }
 
-                                        $invoice = Invoices::create([
-                                            'user_id'        => $user->id,
-                                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                            'payment_method' => $paymentMethod->id,
-                                            'amount'         => $price,
-                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                            'transaction_id' => $response->id,
-                                            'status'         => Invoices::STATUS_PAID,
-                                        ]);
+// Add logging configuration and build the client
+                                    $client = $client->loggingConfiguration(
+                                        LoggingConfigurationBuilder::init()
+                                            ->level(LogLevel::INFO)
+                                            ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                            ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                                    )->build();
 
-                                        if ($invoice) {
 
-                                            if ($user->sms_unit != '-1') {
-                                                $user->sms_unit += $sms_unit;
-                                                $user->save();
-                                            }
+                                    $collect = [
+                                        'id'     => $token,
+                                        'prefer' => 'return=minimal',
+                                    ];
 
-                                            $subscription = $user->customer->activeSubscription();
+                                    try {
+                                        $response = $client->getOrdersController()->ordersCapture($collect);
 
-                                            $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
-                                                'status' => SubscriptionTransaction::STATUS_SUCCESS,
-                                                'title'  => 'Add ' . $sms_unit . ' sms units',
-                                                'amount' => $sms_unit . ' sms units',
+                                        if ($response->isError()) {
+
+                                            $description = data_get($response->getResult(), 'details.0.description', 'No description available');
+
+                                            return redirect()->route('user.home')->with([
+                                                'status'  => 'error',
+                                                'message' => $description,
                                             ]);
+                                        }
+
+                                        if ($response->isSuccess() && $response->getResult()->getStatus() != null && $response->getResult()->getStatus() == 'COMPLETED' && ! empty($response->getResult()->getId())) {
+
+                                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $response->getResult()->getId());
+
+                                            if ($invoice) {
+
+                                                if ($user->sms_unit != '-1') {
+                                                    $user->sms_unit += $sms_unit;
+                                                    $user->save();
+                                                }
+
+                                                $subscription = $user->customer->activeSubscription();
+
+                                                $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
+                                                    'status' => SubscriptionTransaction::STATUS_SUCCESS,
+                                                    'title'  => 'Add ' . $sms_unit . ' sms units',
+                                                    'amount' => $sms_unit . ' sms units',
+                                                ]);
 
 
-                                            if ($user->customer->getNotifications()['subscription'] == 'yes') {
-                                                $user->notify(new TopupNotification($sms_unit, $invoice->uid));
+                                                if ($user->customer->getNotifications()['subscription'] == 'yes') {
+                                                    $user->notify(new TopupNotification($sms_unit, $invoice->uid));
+                                                }
+
+                                                return redirect()->route('user.home')->with([
+                                                    'status'  => 'success',
+                                                    'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                                ]);
                                             }
 
                                             return redirect()->route('user.home')->with([
-                                                'status'  => 'success',
-                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                                'status'  => 'error',
+                                                'message' => __('locale.exceptions.something_went_wrong'),
                                             ]);
                                         }
 
@@ -1518,24 +1509,26 @@ POSTXML;
                                             'message' => __('locale.exceptions.something_went_wrong'),
                                         ]);
 
+                                    } catch (ApiException $exception) {
+
+                                        return redirect()->route('user.home')->with([
+                                            'status'  => 'error',
+                                            'message' => $exception->getMessage(),
+                                        ]);
                                     }
 
-                                } catch (Exception $ex) {
+                                } catch (OAuthProviderException $exception) {
+
                                     return redirect()->route('user.home')->with([
                                         'status'  => 'error',
-                                        'message' => $ex->getMessage(),
+                                        'message' => $exception->getMessage(),
                                     ]);
                                 }
-
-                                return redirect()->route('user.home')->with([
-                                    'status'  => 'info',
-                                    'message' => __('locale.sender_id.payment_cancelled'),
-                                ]);
                             }
 
                             return redirect()->route('user.home')->with([
                                 'status'  => 'error',
-                                'message' => __('locale.payment_gateways.not_found'),
+                                'message' => __('locale.exceptions.invalid_action'),
                             ]);
                         }
 
@@ -1556,20 +1549,12 @@ POSTXML;
                             try {
                                 $response = $stripe->checkout->sessions->retrieve($session_id);
 
-                                $price = $response->amount_total;
-
                                 if ($response->payment_status == 'paid') {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $user->id,
-                                        'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $price,
-                                        'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                        'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                        'transaction_id' => $response->id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $subTotal     = $response->amount_subtotal / 100;
+                                    $total_amount = $response->amount_total / 100;
+
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $subTotal, $total_amount, $tax_amount, $description, $response->id);
 
                                     if ($invoice) {
 
@@ -1625,16 +1610,7 @@ POSTXML;
 
                         if ($paymentMethod) {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => $user->id,
-                                'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $price,
-                                'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                'transaction_id' => $user->id . '_' . $price,
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $user->id . '_' . $price);
 
                             if ($invoice) {
 
@@ -1700,16 +1676,7 @@ POSTXML;
                                 if (isset($get_response) && is_array($get_response) && array_key_exists('status', $get_response)) {
                                     if ($get_response['success'] == 0) {
 
-                                        $invoice = Invoices::create([
-                                            'user_id'        => $user->id,
-                                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                            'payment_method' => $paymentMethod->id,
-                                            'amount'         => $price,
-                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                            'transaction_id' => $request->tx_reference,
-                                            'status'         => Invoices::STATUS_PAID,
-                                        ]);
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $request->tx_reference);
 
                                         if ($invoice) {
 
@@ -1788,16 +1755,7 @@ POSTXML;
 
                                     if ($response->paid()) {
 
-                                        $invoice = Invoices::create([
-                                            'user_id'        => $user->id,
-                                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                            'payment_method' => $paymentMethod->id,
-                                            'amount'         => $price,
-                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                            'transaction_id' => $response->reference(),
-                                            'status'         => Invoices::STATUS_PAID,
-                                        ]);
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $response->reference());
 
                                         if ($invoice) {
 
@@ -1864,17 +1822,7 @@ POSTXML;
 
                                 $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_INSTAMOJO)->first();
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => $user->id,
-                                    'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $price,
-                                    'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                    'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                    'transaction_id' => $request->get('payment_id'),
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
-
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $request->get('payment_id'));
                                 if ($invoice) {
 
                                     if ($user->sms_unit != '-1') {
@@ -1949,16 +1897,7 @@ POSTXML;
 
                             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYUMONEY)->first();
 
-                            $invoice = Invoices::create([
-                                'user_id'        => $user->id,
-                                'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $price,
-                                'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                'transaction_id' => $txnid,
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $txnid);
 
                             if ($invoice) {
 
@@ -2054,16 +1993,7 @@ POSTXML;
                                 if (isset($request->TransID) && isset($request->CCDapproval)) {
                                     $invoice_exist = Invoices::where('transaction_id', $request->TransID)->first();
                                     if ( ! $invoice_exist) {
-                                        $invoice = Invoices::create([
-                                            'user_id'        => $user->id,
-                                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                            'payment_method' => $paymentMethod->id,
-                                            'amount'         => $price,
-                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                            'transaction_id' => $request->TransID,
-                                            'status'         => Invoices::STATUS_PAID,
-                                        ]);
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $request->TransID);
 
                                         if ($invoice) {
 
@@ -2118,16 +2048,7 @@ POSTXML;
                         if (isset($request->status)) {
                             if ($request->status == 'SUCCESS') {
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => $user->id,
-                                    'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $price,
-                                    'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                    'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                    'transaction_id' => $request->get('txnid'),
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $request->get('txnid'));
 
                                 if ($invoice) {
 
@@ -2233,16 +2154,7 @@ POSTXML;
                             if (is_array($result) && array_key_exists('code', $result) && array_key_exists('message', $result)) {
                                 if ($result['code'] == '00') {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $user->id,
-                                        'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $price,
-                                        'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                        'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                        'transaction_id' => $transaction_id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $transaction_id);
 
                                     if ($invoice) {
 
@@ -2304,10 +2216,10 @@ POSTXML;
 
                                 if ($credentials->environment == 'sandbox') {
                                     $auth_url    = 'https://sandbox.payhere.lk/merchant/v1/oauth/token';
-                                    $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search';
+                                    $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                                 } else {
                                     $auth_url    = 'https://payhere.lk/merchant/v1/oauth/token';
-                                    $payment_url = 'https://payhere.lk/merchant/v1/payment/search';
+                                    $payment_url = 'https://payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                                 }
 
                                 $headers = [
@@ -2356,9 +2268,6 @@ POSTXML;
                                     curl_setopt($curl, CURLOPT_URL, $payment_url);
                                     curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
                                     curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-                                    curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-                                    curl_setopt($curl, CURLOPT_POST, 1);
-                                    curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode(['order_id' => $request->get('order_id')]));
                                     curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
 
                                     $payment_data = curl_exec($curl);
@@ -2391,40 +2300,34 @@ POSTXML;
                                             ]);
                                         }
 
-                                        $invoice = Invoices::create([
-                                            'user_id'        => $user->id,
-                                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                            'payment_method' => $paymentMethod->id,
-                                            'amount'         => $price,
-                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                            'transaction_id' => $request->get('order_id'),
-                                            'status'         => Invoices::STATUS_PAID,
-                                        ]);
+                                        if ($result['status'] == '1') {
 
-                                        if ($invoice) {
+                                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $request->get('order_id'));
 
-                                            if ($user->sms_unit != '-1') {
-                                                $user->sms_unit += $sms_unit;
-                                                $user->save();
+                                            if ($invoice) {
+
+                                                if ($user->sms_unit != '-1') {
+                                                    $user->sms_unit += $sms_unit;
+                                                    $user->save();
+                                                }
+                                                $subscription = $user->customer->activeSubscription();
+
+                                                $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
+                                                    'status' => SubscriptionTransaction::STATUS_SUCCESS,
+                                                    'title'  => 'Add ' . $sms_unit . ' sms units',
+                                                    'amount' => $sms_unit . ' sms units',
+                                                ]);
+
+
+                                                if ($user->customer->getNotifications()['subscription'] == 'yes') {
+                                                    $user->notify(new TopupNotification($sms_unit, $invoice->uid));
+                                                }
+
+                                                return redirect()->route('user.home')->with([
+                                                    'status'  => 'success',
+                                                    'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                                ]);
                                             }
-                                            $subscription = $user->customer->activeSubscription();
-
-                                            $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
-                                                'status' => SubscriptionTransaction::STATUS_SUCCESS,
-                                                'title'  => 'Add ' . $sms_unit . ' sms units',
-                                                'amount' => $sms_unit . ' sms units',
-                                            ]);
-
-
-                                            if ($user->customer->getNotifications()['subscription'] == 'yes') {
-                                                $user->notify(new TopupNotification($sms_unit, $invoice->uid));
-                                            }
-
-                                            return redirect()->route('user.home')->with([
-                                                'status'  => 'success',
-                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
-                                            ]);
                                         }
 
                                         return redirect()->route('user.home')->with([
@@ -2472,16 +2375,7 @@ POSTXML;
 
                                 $invoice_exist = Invoices::where('transaction_id', $payment_id)->first();
                                 if ( ! $invoice_exist) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $user->id,
-                                        'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $price,
-                                        'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                        'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                        'transaction_id' => $payment_id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $payment_id);
 
                                     if ($invoice) {
 
@@ -2555,16 +2449,7 @@ POSTXML;
 
                                 if (isset($response) && is_array($response) && array_key_exists('data', $response) && array_key_exists('result', $response)) {
                                     if ($response['result'] == 'SUCCESS' && array_key_exists('0', $response['data']) && $response['data'][0]['payment_status'] == 'COMPLETED') {
-                                        $invoice = Invoices::create([
-                                            'user_id'        => $user->id,
-                                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                            'payment_method' => $paymentMethod->id,
-                                            'amount'         => $price,
-                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                            'transaction_id' => $response['data'][0]['transid'],
-                                            'status'         => Invoices::STATUS_PAID,
-                                        ]);
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $response['data'][0]['transid']);
 
                                         if ($invoice) {
 
@@ -2666,16 +2551,7 @@ POSTXML;
                         if (isset($result->getData()->status) && isset($result->getData()->message)) {
                             if ($result->getData()->status == 'success') {
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => $user->id,
-                                    'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $price,
-                                    'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                    'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                    'transaction_id' => $result->getData()->transaction_id,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $result->getData()->transaction_id);
 
                                 if ($invoice) {
 
@@ -2741,16 +2617,7 @@ POSTXML;
 
                         }
 
-                        $invoice = Invoices::create([
-                            'user_id'        => $user->id,
-                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                            'payment_method' => $paymentMethod->id,
-                            'amount'         => $price,
-                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                            'transaction_id' => $order_id,
-                            'status'         => Invoices::STATUS_PAID,
-                        ]);
+                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $order_id);
 
                         if ($invoice) {
 
@@ -2815,16 +2682,7 @@ POSTXML;
 
                                 if ($data->InvoiceStatus == 'Paid') {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => $user->id,
-                                        'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $price,
-                                        'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                        'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                        'transaction_id' => $data->InvoiceId,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $data->InvoiceId);
 
                                     if ($invoice) {
 
@@ -2914,16 +2772,7 @@ POSTXML;
                                         $sms_unit = $data[0]['metadata']['subMerchantRequestReferenceNumber'];
                                         $price    = $data[0]['amount'];
 
-                                        $invoice = Invoices::create([
-                                            'user_id'        => $user->id,
-                                            'currency_id'    => $user->customer->subscription->plan->currency->id,
-                                            'payment_method' => $paymentMethod->id,
-                                            'amount'         => $price,
-                                            'type'           => Invoices::TYPE_SUBSCRIPTION,
-                                            'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
-                                            'transaction_id' => $data[0]['id'],
-                                            'status'         => Invoices::STATUS_PAID,
-                                        ]);
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $data[0]['id']);
 
                                         if ($invoice) {
 
@@ -3004,6 +2853,63 @@ POSTXML;
                             'message' => __('locale.payment_gateways.not_found'),
                         ]);
 
+                    case PaymentMethods::TYPE_RAZORPAY:
+
+                        $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
+
+                        if ($paymentMethod) {
+
+                            $order_id  = Session::get('razorpay_payment_link_reference_id');
+                            $user      = User::find($user_id);
+                            $paymentId = $request->input('razorpay_payment_id');
+
+                            if (isset($order_id) && $order_id == $request->razorpay_payment_link_reference_id && empty($paymentId) === false && $request->razorpay_payment_link_status == 'paid' && $user) {
+
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $tax_amount, $description, $paymentId);
+
+                                if ($invoice) {
+
+                                    if ($user->sms_unit != '-1') {
+                                        $user->sms_unit += $sms_unit;
+                                        $user->save();
+                                    }
+
+                                    $subscription = $user->customer->activeSubscription();
+
+                                    $subscription->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
+                                        'status' => SubscriptionTransaction::STATUS_SUCCESS,
+                                        'title'  => 'Add ' . $sms_unit . ' sms units',
+                                        'amount' => $sms_unit . ' sms units',
+                                    ]);
+
+
+                                    if ($user->customer->getNotifications()['subscription'] == 'yes') {
+                                        $user->notify(new TopupNotification($sms_unit, $invoice->uid));
+                                    }
+
+                                    return redirect()->route('user.home')->with([
+                                        'status'  => 'success',
+                                        'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                    ]);
+                                }
+
+                                return redirect()->route('user.home')->with([
+                                    'status'  => 'error',
+                                    'message' => __('locale.exceptions.something_went_wrong'),
+                                ]);
+                            }
+
+                            return redirect()->route('user.home')->with([
+                                'status'  => 'error',
+                                'message' => __('locale.exceptions.something_went_wrong'),
+                            ]);
+
+                        }
+
+                        return redirect()->route('user.home')->with([
+                            'status'  => 'error',
+                            'message' => __('locale.payment_gateways.not_found'),
+                        ]);
 
                     default:
                         return redirect()->route('user.home')->with([
@@ -3137,11 +3043,28 @@ POSTXML;
                     ]);
 
                     if ($result->success && isset($result->transaction->id)) {
+
+                        $user         = User::find($senderid->user_id);
+                        $price        = $senderid->price;
+                        $taxAmount    = 0;
+                        $total_amount = $price;
+                        $country      = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount    = ($price * $taxRate) / 100;
+                                $total_amount = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => $senderid->user_id,
                             'currency_id'    => $senderid->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $senderid->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_SENDERID,
                             'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                             'transaction_id' => $result->transaction->id,
@@ -3150,7 +3073,7 @@ POSTXML;
 
                         if ($invoice) {
                             $current                   = Carbon::now();
-                            $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                            $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                             $senderid->status          = 'active';
                             $senderid->payment_claimed = true;
                             $senderid->save();
@@ -3226,6 +3149,7 @@ POSTXML;
                             'currency_id'    => $user->customer->subscription->plan->currency->id,
                             'payment_method' => $paymentMethod->id,
                             'amount'         => $request->get('price'),
+                            'tax'            => $request->get('tax_amount'),
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $request->get('sms_unit') . ' ' . __('locale.labels.sms_credit'),
                             'transaction_id' => $result->transaction->id,
@@ -3346,11 +3270,25 @@ POSTXML;
 
                         $senderid = Senderid::findByUid($tranx->data->metadata->sender_id);
 
+                        $user      = User::find($senderid->user_id);
+                        $price     = $senderid->price;
+                        $taxAmount = 0;
+                        $country   = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount = ($price * $taxRate) / 100;
+                                $price     = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => $senderid->user_id,
                             'currency_id'    => $senderid->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $senderid->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
                             'type'           => Invoices::TYPE_SENDERID,
                             'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                             'transaction_id' => $reference,
@@ -3359,7 +3297,7 @@ POSTXML;
 
                         if ($invoice) {
                             $current                   = Carbon::now();
-                            $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                            $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                             $senderid->status          = 'active';
                             $senderid->payment_claimed = true;
                             $senderid->save();
@@ -3421,11 +3359,25 @@ POSTXML;
 
                         $number = PhoneNumbers::findByUid($tranx->data->metadata->number_id);
 
+                        $user      = User::find($number->user_id);
+                        $price     = $number->price;
+                        $taxAmount = 0;
+                        $country   = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount = ($price * $taxRate) / 100;
+                                $price     = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => auth()->user()->id,
                             'currency_id'    => $number->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $number->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
                             'type'           => Invoices::TYPE_NUMBERS,
                             'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                             'transaction_id' => $reference,
@@ -3435,7 +3387,7 @@ POSTXML;
                         if ($invoice) {
                             $current               = Carbon::now();
                             $number->user_id       = auth()->user()->id;
-                            $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                             $number->status        = 'assigned';
                             $number->save();
 
@@ -3456,11 +3408,25 @@ POSTXML;
 
                         $keyword = Keywords::findByUid($tranx->data->metadata->keyword_id);
 
+                        $user      = User::find($keyword->user_id);
+                        $price     = $keyword->price;
+                        $taxAmount = 0;
+                        $country   = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount = ($price * $taxRate) / 100;
+                                $price     = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => auth()->user()->id,
                             'currency_id'    => $keyword->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $keyword->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
                             'type'           => Invoices::TYPE_KEYWORD,
                             'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                             'transaction_id' => $reference,
@@ -3470,7 +3436,7 @@ POSTXML;
                         if ($invoice) {
                             $current                = Carbon::now();
                             $keyword->user_id       = auth()->user()->id;
-                            $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                            $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                             $keyword->status        = 'assigned';
                             $keyword->save();
 
@@ -3667,11 +3633,27 @@ POSTXML;
 
                     if (isset($result) && $result->getMessages()->getResultCode() == 'Ok' && $result->getTransactionResponse()) {
 
+                        $user         = User::find($senderid->user_id);
+                        $price        = $senderid->price;
+                        $taxAmount    = 0;
+                        $total_amount = $price;
+                        $country      = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount    = ($price * $taxRate) / 100;
+                                $total_amount = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => $senderid->user_id,
                             'currency_id'    => $senderid->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $senderid->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_SENDERID,
                             'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                             'transaction_id' => $result->getRefId(),
@@ -3680,7 +3662,7 @@ POSTXML;
 
                         if ($invoice) {
                             $current                   = Carbon::now();
-                            $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                            $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                             $senderid->status          = 'active';
                             $senderid->payment_claimed = true;
                             $senderid->save();
@@ -3796,6 +3778,7 @@ POSTXML;
                             'currency_id'    => $user->customer->subscription->plan->currency->id,
                             'payment_method' => $paymentMethod->id,
                             'amount'         => $request->get('price'),
+                            'tax'            => $request->get('tax_amount'),
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $request->get('sms_unit') . ' ' . __('locale.labels.sms_credit'),
                             'transaction_id' => $result->getRefId(),
@@ -3875,11 +3858,28 @@ POSTXML;
                             $response = $api->utility->verifyPaymentSignature($attributes);
 
                             if ($response) {
+
+                                $user         = User::find($senderid->user_id);
+                                $price        = $senderid->price;
+                                $taxAmount    = 0;
+                                $total_amount = $price;
+                                $country      = Country::where('name', $user->customer->country)->first();
+
+                                if ($country) {
+                                    $taxRate = AppConfig::getTaxByCountry($country);
+                                    if ($taxRate > 0) {
+                                        $taxAmount    = ($price * $taxRate) / 100;
+                                        $total_amount = $price + $taxAmount;
+                                    }
+                                }
+
                                 $invoice = Invoices::create([
                                     'user_id'        => $senderid->user_id,
                                     'currency_id'    => $senderid->currency_id,
                                     'payment_method' => $paymentMethod->id,
-                                    'amount'         => $senderid->price,
+                                    'amount'         => $price,
+                                    'tax'            => $taxAmount,
+                                    'total_amount'   => $total_amount,
                                     'type'           => Invoices::TYPE_SENDERID,
                                     'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                                     'transaction_id' => $order_id,
@@ -3888,7 +3888,7 @@ POSTXML;
 
                                 if ($invoice) {
                                     $current                   = Carbon::now();
-                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                    $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                     $senderid->status          = 'active';
                                     $senderid->payment_claimed = true;
                                     $senderid->save();
@@ -3954,6 +3954,7 @@ POSTXML;
                 $user_id     = Session::get('user_id');
                 $sms_unit    = Session::get('sms_unit');
                 $price       = Session::get('price');
+                $tax_amount  = Session::get('tax_amount');
 
                 $user = User::find($user_id);
 
@@ -3978,6 +3979,7 @@ POSTXML;
                                 'amount'         => $price,
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
+                                'tax'            => $tax_amount,
                                 'transaction_id' => $order_id,
                                 'status'         => Invoices::STATUS_PAID,
                             ]);
@@ -4055,11 +4057,27 @@ POSTXML;
                         $senderid = Senderid::findByUid($request->get('tran_id'));
                         if ($senderid) {
 
+                            $user         = User::find($senderid->user_id);
+                            $price        = $senderid->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => $senderid->user_id,
                                 'currency_id'    => $senderid->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $senderid->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SENDERID,
                                 'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                                 'transaction_id' => $request->get('bank_tran_id'),
@@ -4068,7 +4086,7 @@ POSTXML;
 
                             if ($invoice) {
                                 $current                   = Carbon::now();
-                                $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                 $senderid->status          = 'active';
                                 $senderid->payment_claimed = true;
                                 $senderid->save();
@@ -4124,6 +4142,7 @@ POSTXML;
                             'currency_id'    => $user->customer->subscription->plan->currency->id,
                             'payment_method' => $paymentMethod->id,
                             'amount'         => $request->get('price'),
+                            'tax'            => $request->get('tax_amount'),
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $request->get('sms_unit') . ' ' . __('locale.labels.sms_credit'),
                             'transaction_id' => $request->get('bank_tran_id'),
@@ -4186,11 +4205,27 @@ POSTXML;
 
                         if ($senderid) {
 
+                            $user         = User::find($senderid->user_id);
+                            $price        = $senderid->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => $senderid->user_id,
                                 'currency_id'    => $senderid->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $senderid->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SENDERID,
                                 'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                                 'transaction_id' => $request->pg_txnid,
@@ -4199,7 +4234,7 @@ POSTXML;
 
                             if ($invoice) {
                                 $current                   = Carbon::now();
-                                $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                 $senderid->status          = 'active';
                                 $senderid->payment_claimed = true;
                                 $senderid->save();
@@ -4255,6 +4290,8 @@ POSTXML;
                             'currency_id'    => $user->customer->subscription->plan->currency->id,
                             'payment_method' => $paymentMethod->id,
                             'amount'         => $request->get('price'),
+                            'tax'            => $request->get('tax_amount'),
+                            'total_amount'   => $request->get('price') + $request->get('tax_amount'),
                             'type'           => Invoices::TYPE_SUBSCRIPTION,
                             'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $request->get('sms_unit') . ' ' . __('locale.labels.sms_credit'),
                             'transaction_id' => $request->pg_txnid,
@@ -4347,6 +4384,7 @@ POSTXML;
                                         'currency_id'    => $user->customer->subscription->plan->currency->id,
                                         'payment_method' => $paymentMethod->id,
                                         'amount'         => $request->get('price'),
+                                        'tax'            => $request->get('tax_amount'),
                                         'type'           => Invoices::TYPE_SUBSCRIPTION,
                                         'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $request->get('sms_unit') . ' ' . __('locale.labels.sms_credit'),
                                         'transaction_id' => $request->transaction_id,
@@ -4462,11 +4500,27 @@ POSTXML;
 
                                 if ($senderid) {
 
+                                    $user         = User::find($senderid->user_id);
+                                    $price        = $senderid->price;
+                                    $taxAmount    = 0;
+                                    $total_amount = $price;
+                                    $country      = Country::where('name', $user->customer->country)->first();
+
+                                    if ($country) {
+                                        $taxRate = AppConfig::getTaxByCountry($country);
+                                        if ($taxRate > 0) {
+                                            $taxAmount    = ($price * $taxRate) / 100;
+                                            $total_amount = $price + $taxAmount;
+                                        }
+                                    }
+
                                     $invoice = Invoices::create([
                                         'user_id'        => $senderid->user_id,
                                         'currency_id'    => $senderid->currency_id,
                                         'payment_method' => $paymentMethod->id,
-                                        'amount'         => $senderid->price,
+                                        'amount'         => $price,
+                                        'tax'            => $taxAmount,
+                                        'total_amount'   => $total_amount,
                                         'type'           => Invoices::TYPE_SENDERID,
                                         'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                                         'transaction_id' => $request->transaction_id,
@@ -4475,7 +4529,7 @@ POSTXML;
 
                                     if ($invoice) {
                                         $current                   = Carbon::now();
-                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                         $senderid->status          = 'active';
                                         $senderid->payment_claimed = true;
                                         $senderid->save();
@@ -4576,11 +4630,26 @@ POSTXML;
                                 $number = PhoneNumbers::findByUid($request->tx_ref);
 
                                 if ($number) {
+
+                                    $user      = User::find($number->user_id);
+                                    $price     = $number->price;
+                                    $taxAmount = 0;
+                                    $country   = Country::where('name', $user->customer->country)->first();
+
+                                    if ($country) {
+                                        $taxRate = AppConfig::getTaxByCountry($country);
+                                        if ($taxRate > 0) {
+                                            $taxAmount = ($price * $taxRate) / 100;
+                                            $price     = $price + $taxAmount;
+                                        }
+                                    }
+
                                     $invoice = Invoices::create([
                                         'user_id'        => $get_data['data']['meta']['user_id'],
                                         'currency_id'    => $number->currency_id,
                                         'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
+                                        'amount'         => $price,
+                                        'tax'            => $taxAmount,
                                         'type'           => Invoices::TYPE_NUMBERS,
                                         'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                                         'transaction_id' => $request->transaction_id,
@@ -4590,7 +4659,7 @@ POSTXML;
                                     if ($invoice) {
                                         $current               = Carbon::now();
                                         $number->user_id       = $get_data['data']['meta']['user_id'];
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                         $number->status        = 'assigned';
                                         $number->save();
 
@@ -4690,11 +4759,26 @@ POSTXML;
                                 $keyword = Keywords::findByUid($request->tx_ref);
 
                                 if ($keyword) {
+
+                                    $user      = User::find($keyword->user_id);
+                                    $price     = $keyword->price;
+                                    $taxAmount = 0;
+                                    $country   = Country::where('name', $user->customer->country)->first();
+
+                                    if ($country) {
+                                        $taxRate = AppConfig::getTaxByCountry($country);
+                                        if ($taxRate > 0) {
+                                            $taxAmount = ($price * $taxRate) / 100;
+                                            $price     = $price + $taxAmount;
+                                        }
+                                    }
+
                                     $invoice = Invoices::create([
                                         'user_id'        => $get_data['data']['meta']['user_id'],
                                         'currency_id'    => $keyword->currency_id,
                                         'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
+                                        'amount'         => $price,
+                                        'tax'            => $taxAmount,
                                         'type'           => Invoices::TYPE_KEYWORD,
                                         'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                                         'transaction_id' => $request->transaction_id,
@@ -4704,7 +4788,7 @@ POSTXML;
                                     if ($invoice) {
                                         $current                = Carbon::now();
                                         $keyword->user_id       = $get_data['data']['meta']['user_id'];
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                         $keyword->status        = 'assigned';
                                         $keyword->save();
 
@@ -5010,11 +5094,26 @@ POSTXML;
                     ]);
 
                     if ($result->success && isset($result->transaction->id)) {
+
+                        $user      = User::find($number->user_id);
+                        $price     = $number->price;
+                        $taxAmount = 0;
+                        $country   = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount = ($price * $taxRate) / 100;
+                                $price     = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => auth()->user()->id,
                             'currency_id'    => $number->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $number->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
                             'type'           => Invoices::TYPE_NUMBERS,
                             'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                             'transaction_id' => $result->transaction->id,
@@ -5024,7 +5123,7 @@ POSTXML;
                         if ($invoice) {
                             $current               = Carbon::now();
                             $number->user_id       = auth()->user()->id;
-                            $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                             $number->status        = 'assigned';
                             $number->save();
 
@@ -5076,6 +5175,23 @@ POSTXML;
                 $payment_method = $request->get('payment_method');
             }
 
+
+            $user         = User::find($number->user_id);
+            $price        = $number->price;
+            $taxAmount    = 0;
+            $total_amount = $price;
+            $description  = __('locale.phone_numbers.payment_for_number') . ' ' . $number->number;
+            $country      = Country::where('name', $user->customer->country)->first();
+
+            if ($country) {
+                $taxRate = AppConfig::getTaxByCountry($country);
+                if ($taxRate > 0) {
+                    $taxAmount    = ($price * $taxRate) / 100;
+                    $total_amount = $price + $taxAmount;
+                }
+            }
+
+
             switch ($payment_method) {
 
                 case PaymentMethods::TYPE_PAYPAL:
@@ -5086,78 +5202,92 @@ POSTXML;
                         if ($paymentMethod) {
                             $credentials = json_decode($paymentMethod->options);
 
-                            if ($credentials->environment == 'sandbox') {
-                                $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
-                            } else {
-                                $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
-                            }
-
-                            $client = new PayPalHttpClient($environment);
-
-                            $request = new OrdersCaptureRequest($token);
-                            $request->prefer('return=representation');
-
                             try {
-                                // Call API with your client and get a response for your call
-                                $response = $client->execute($request);
+                                $client = PaypalServerSdkClientBuilder::init()
+                                    ->clientCredentialsAuthCredentials(
+                                        ClientCredentialsAuthCredentialsBuilder::init(
+                                            $credentials->client_id,
+                                            $credentials->secret
+                                        )
+                                    );
 
-                                if ($response->statusCode == '201' && $response->result->status == 'COMPLETED' && isset($response->id)) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $number->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
-                                        'type'           => Invoices::TYPE_NUMBERS,
-                                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                        'transaction_id' => $response->id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                if ($credentials->environment == 'sandbox') {
+                                    $client->environment(Environment::SANDBOX);
+                                } else {
+                                    $client->environment(Environment::PRODUCTION);
+                                }
 
-                                    if ($invoice) {
-                                        $current               = Carbon::now();
-                                        $number->user_id       = auth()->user()->id;
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
-                                        $number->status        = 'assigned';
-                                        $number->save();
+// Add logging configuration and build the client
+                                $client = $client->loggingConfiguration(
+                                    LoggingConfigurationBuilder::init()
+                                        ->level(LogLevel::INFO)
+                                        ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                        ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                                )->build();
 
-                                        $this->createNotification('number', $number->number, User::find($number->user_id)->displayName());
 
-                                        return redirect()->route('customer.numbers.index')->with([
-                                            'status'  => 'success',
-                                            'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                $collect = [
+                                    'id'     => $token,
+                                    'prefer' => 'return=minimal',
+                                ];
+
+                                try {
+                                    $response = $client->getOrdersController()->ordersCapture($collect);
+
+                                    if ($response->isSuccess() && ! empty($response->getResult()->getStatus()) && $response->getResult()->getStatus() == 'COMPLETED' && ! empty($response->getResult()->getId())) {
+
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->getResult()->getId(), $number->currency_id, Invoices::TYPE_NUMBERS);
+
+                                        if ($invoice) {
+                                            $current               = Carbon::now();
+                                            $number->user_id       = auth()->user()->id;
+                                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
+                                            $number->status        = 'assigned';
+                                            $number->save();
+
+                                            $this->createNotification('number', $number->number, User::find($number->user_id)->displayName());
+
+                                            return redirect()->route('customer.numbers.index')->with([
+                                                'status'  => 'success',
+                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            ]);
+                                        }
+
+                                        return redirect()->route('customer.numbers.pay', $number->uid)->with([
+                                            'status'  => 'error',
+                                            'message' => __('locale.exceptions.something_went_wrong'),
                                         ]);
+
                                     }
 
                                     return redirect()->route('customer.numbers.pay', $number->uid)->with([
-                                        'status'  => 'error',
-                                        'message' => __('locale.exceptions.something_went_wrong'),
+                                        'status'  => 'info',
+                                        'message' => __('locale.sender_id.payment_cancelled'),
                                     ]);
 
+                                } catch (ApiException $exception) {
+
+                                    return redirect()->route('customer.numbers.pay', $number->uid)->with([
+                                        'status'  => 'error',
+                                        'message' => $exception->getMessage(),
+                                    ]);
                                 }
 
-                            } catch (Exception $ex) {
+                            } catch (OAuthProviderException $exception) {
+
                                 return redirect()->route('customer.numbers.pay', $number->uid)->with([
                                     'status'  => 'error',
-                                    'message' => $ex->getMessage(),
+                                    'message' => $exception->getMessage(),
                                 ]);
                             }
-
-                            return redirect()->route('customer.numbers.pay', $number->uid)->with([
-                                'status'  => 'info',
-                                'message' => __('locale.sender_id.payment_cancelled'),
-                            ]);
                         }
 
                         return redirect()->route('customer.numbers.pay', $number->uid)->with([
                             'status'  => 'error',
-                            'message' => __('locale.payment_gateways.not_found'),
+                            'message' => __('locale.exceptions.invalid_action'),
                         ]);
                     }
-
-                    return redirect()->route('customer.numbers.pay', $number->uid)->with([
-                        'status'  => 'error',
-                        'message' => __('locale.exceptions.invalid_action'),
-                    ]);
+                    break;
 
                 case PaymentMethods::TYPE_STRIPE:
                     $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_STRIPE)->first();
@@ -5172,21 +5302,13 @@ POSTXML;
                             $response = $stripe->checkout->sessions->retrieve($session_id);
 
                             if ($response->payment_status == 'paid') {
-                                $invoice = Invoices::create([
-                                    'user_id'        => auth()->user()->id,
-                                    'currency_id'    => $number->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $number->price,
-                                    'type'           => Invoices::TYPE_NUMBERS,
-                                    'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                    'transaction_id' => $response->payment_intent,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->payment_intent, $number->currency_id, Invoices::TYPE_NUMBERS);
 
                                 if ($invoice) {
                                     $current               = Carbon::now();
                                     $number->user_id       = auth()->user()->id;
-                                    $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                    $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                     $number->status        = 'assigned';
                                     $number->save();
 
@@ -5230,21 +5352,12 @@ POSTXML;
                     $paymentMethod = PaymentMethods::where('status', true)->where('type', $payment_method)->first();
 
                     if ($paymentMethod) {
-                        $invoice = Invoices::create([
-                            'user_id'        => auth()->user()->id,
-                            'currency_id'    => $number->currency_id,
-                            'payment_method' => $paymentMethod->id,
-                            'amount'         => $number->price,
-                            'type'           => Invoices::TYPE_NUMBERS,
-                            'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                            'transaction_id' => $number->uid,
-                            'status'         => Invoices::STATUS_PAID,
-                        ]);
+                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $number->uid, $number->currency_id, Invoices::TYPE_NUMBERS);
 
                         if ($invoice) {
                             $current               = Carbon::now();
                             $number->user_id       = auth()->user()->id;
-                            $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                             $number->status        = 'assigned';
                             $number->save();
 
@@ -5287,21 +5400,12 @@ POSTXML;
                                 $response = $paynow->pollTransaction($pollurl);
 
                                 if ($response->paid()) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $number->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
-                                        'type'           => Invoices::TYPE_NUMBERS,
-                                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                        'transaction_id' => $response->reference(),
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->reference(), $number->currency_id, Invoices::TYPE_NUMBERS);
 
                                     if ($invoice) {
                                         $current               = Carbon::now();
                                         $number->user_id       = auth()->user()->id;
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                         $number->status        = 'assigned';
                                         $number->save();
 
@@ -5352,21 +5456,12 @@ POSTXML;
 
                             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_INSTAMOJO)->first();
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $number->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $number->price,
-                                'type'           => Invoices::TYPE_NUMBERS,
-                                'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                'transaction_id' => $request->get('payment_id'),
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('payment_id'), $number->currency_id, Invoices::TYPE_NUMBERS);
 
                             if ($invoice) {
                                 $current               = Carbon::now();
                                 $number->user_id       = auth()->user()->id;
-                                $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                 $number->status        = 'assigned';
                                 $number->save();
 
@@ -5427,21 +5522,12 @@ POSTXML;
 
                         $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYUMONEY)->first();
 
-                        $invoice = Invoices::create([
-                            'user_id'        => auth()->user()->id,
-                            'currency_id'    => $number->currency_id,
-                            'payment_method' => $paymentMethod->id,
-                            'amount'         => $number->price,
-                            'type'           => Invoices::TYPE_NUMBERS,
-                            'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                            'transaction_id' => $txnid,
-                            'status'         => Invoices::STATUS_PAID,
-                        ]);
+                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $txnid, $number->currency_id, Invoices::TYPE_NUMBERS);
 
                         if ($invoice) {
                             $current               = Carbon::now();
                             $number->user_id       = auth()->user()->id;
-                            $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                             $number->status        = 'assigned';
                             $number->save();
 
@@ -5522,21 +5608,13 @@ POSTXML;
                             if (isset($request->TransID) && isset($request->CCDapproval)) {
                                 $invoice_exist = Invoices::where('transaction_id', $request->TransID)->first();
                                 if ( ! $invoice_exist) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $number->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
-                                        'type'           => Invoices::TYPE_NUMBERS,
-                                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                        'transaction_id' => $request->TransID,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->TransID, $number->currency_id, Invoices::TYPE_NUMBERS);
 
                                     if ($invoice) {
                                         $current               = Carbon::now();
                                         $number->user_id       = auth()->user()->id;
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                         $number->status        = 'assigned';
                                         $number->save();
 
@@ -5589,22 +5667,13 @@ POSTXML;
 
                             if (isset($get_response) && is_array($get_response) && array_key_exists('status', $get_response)) {
                                 if ($get_response['success'] == 0) {
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->tx_reference, $number->currency_id, Invoices::TYPE_NUMBERS);
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $number->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
-                                        'type'           => Invoices::TYPE_NUMBERS,
-                                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                        'transaction_id' => $request->tx_reference,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
 
                                     if ($invoice) {
                                         $current               = Carbon::now();
                                         $number->user_id       = auth()->user()->id;
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                         $number->status        = 'assigned';
                                         $number->save();
 
@@ -5654,21 +5723,12 @@ POSTXML;
                     if (isset($request->status)) {
                         if ($request->status == 'SUCCESS') {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $number->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $number->price,
-                                'type'           => Invoices::TYPE_NUMBERS,
-                                'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                'transaction_id' => $request->get('txnid'),
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('txnid'), $number->currency_id, Invoices::TYPE_NUMBERS);
 
                             if ($invoice) {
                                 $current               = Carbon::now();
                                 $number->user_id       = auth()->user()->id;
-                                $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                 $number->status        = 'assigned';
                                 $number->save();
 
@@ -5750,21 +5810,12 @@ POSTXML;
                         if (is_array($result) && array_key_exists('code', $result) && array_key_exists('message', $result)) {
 
                             if ($result['code'] == '00') {
-                                $invoice = Invoices::create([
-                                    'user_id'        => auth()->user()->id,
-                                    'currency_id'    => $number->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $number->price,
-                                    'type'           => Invoices::TYPE_NUMBERS,
-                                    'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                    'transaction_id' => $transaction_id,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $transaction_id, $number->currency_id, Invoices::TYPE_NUMBERS);
 
                                 if ($invoice) {
                                     $current               = Carbon::now();
                                     $number->user_id       = auth()->user()->id;
-                                    $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                    $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                     $number->status        = 'assigned';
                                     $number->save();
 
@@ -5810,10 +5861,10 @@ POSTXML;
 
                             if ($credentials->environment == 'sandbox') {
                                 $auth_url    = 'https://sandbox.payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             } else {
                                 $auth_url    = 'https://payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             }
 
                             $headers = [
@@ -5864,9 +5915,6 @@ POSTXML;
                                 curl_setopt($curl, CURLOPT_URL, $payment_url);
                                 curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
                                 curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-                                curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-                                curl_setopt($curl, CURLOPT_POST, 1);
-                                curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode(['order_id' => $request->get('order_id')]));
                                 curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
 
                                 $payment_data = curl_exec($curl);
@@ -5899,30 +5947,25 @@ POSTXML;
                                         ]);
                                     }
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $number->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
-                                        'type'           => Invoices::TYPE_NUMBERS,
-                                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                        'transaction_id' => $request->get('order_id'),
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    if ($result['status'] == '1') {
 
-                                    if ($invoice) {
-                                        $current               = Carbon::now();
-                                        $number->user_id       = auth()->user()->id;
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
-                                        $number->status        = 'assigned';
-                                        $number->save();
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('order_id'), $number->currency_id, Invoices::TYPE_NUMBERS);
 
-                                        $this->createNotification('number', $number->number, User::find($number->user_id)->displayName());
 
-                                        return redirect()->route('customer.numbers.index')->with([
-                                            'status'  => 'success',
-                                            'message' => __('locale.payment_gateways.payment_successfully_made'),
-                                        ]);
+                                        if ($invoice) {
+                                            $current               = Carbon::now();
+                                            $number->user_id       = auth()->user()->id;
+                                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
+                                            $number->status        = 'assigned';
+                                            $number->save();
+
+                                            $this->createNotification('number', $number->number, User::find($number->user_id)->displayName());
+
+                                            return redirect()->route('customer.numbers.index')->with([
+                                                'status'  => 'success',
+                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            ]);
+                                        }
                                     }
 
                                     return redirect()->route('customer.numbers.pay', $number->uid)->with([
@@ -5966,21 +6009,13 @@ POSTXML;
 
                         if ($payment->isPaid()) {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $number->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $number->price,
-                                'type'           => Invoices::TYPE_NUMBERS,
-                                'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                'transaction_id' => $payment_id,
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $payment_id, $number->currency_id, Invoices::TYPE_NUMBERS);
+
 
                             if ($invoice) {
                                 $current               = Carbon::now();
                                 $number->user_id       = auth()->user()->id;
-                                $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                 $number->status        = 'assigned';
                                 $number->save();
 
@@ -6029,21 +6064,14 @@ POSTXML;
 
                             if (isset($response) && is_array($response) && array_key_exists('data', $response) && array_key_exists('result', $response)) {
                                 if ($response['result'] == 'SUCCESS' && array_key_exists('0', $response['data']) && $response['data'][0]['payment_status'] == 'COMPLETED') {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $number->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
-                                        'type'           => Invoices::TYPE_NUMBERS,
-                                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                        'transaction_id' => $response['data'][0]['transid'],
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response['data'][0]['transid'], $number->currency_id, Invoices::TYPE_NUMBERS);
+
 
                                     if ($invoice) {
                                         $current               = Carbon::now();
                                         $number->user_id       = auth()->user()->id;
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                         $number->status        = 'assigned';
                                         $number->save();
 
@@ -6131,21 +6159,13 @@ POSTXML;
                     if (isset($result->getData()->status) && isset($result->getData()->message)) {
                         if ($result->getData()->status == 'success') {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $number->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $number->price,
-                                'type'           => Invoices::TYPE_NUMBERS,
-                                'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                'transaction_id' => $result->getData()->transaction_id,
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $result->getData()->transaction_id, $number->currency_id, Invoices::TYPE_NUMBERS);
+
 
                             if ($invoice) {
                                 $current               = Carbon::now();
                                 $number->user_id       = auth()->user()->id;
-                                $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                 $number->status        = 'assigned';
                                 $number->save();
 
@@ -6195,21 +6215,13 @@ POSTXML;
 
                     }
 
-                    $invoice = Invoices::create([
-                        'user_id'        => auth()->user()->id,
-                        'currency_id'    => $number->currency_id,
-                        'payment_method' => $paymentMethod->id,
-                        'amount'         => $number->price,
-                        'type'           => Invoices::TYPE_NUMBERS,
-                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                        'transaction_id' => $order_id,
-                        'status'         => Invoices::STATUS_PAID,
-                    ]);
+                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $order_id, $number->currency_id, Invoices::TYPE_NUMBERS);
+
 
                     if ($invoice) {
                         $current               = Carbon::now();
                         $number->user_id       = auth()->user()->id;
-                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                         $number->status        = 'assigned';
                         $number->save();
 
@@ -6258,21 +6270,13 @@ POSTXML;
 
                             if ($data->InvoiceStatus == 'Paid') {
 
-                                $invoice = Invoices::create([
-                                    'user_id'        => auth()->user()->id,
-                                    'currency_id'    => $number->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $number->price,
-                                    'type'           => Invoices::TYPE_NUMBERS,
-                                    'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                    'transaction_id' => $data->InvoiceId,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $data->InvoiceId, $number->currency_id, Invoices::TYPE_NUMBERS);
+
 
                                 if ($invoice) {
                                     $current               = Carbon::now();
                                     $number->user_id       = auth()->user()->id;
-                                    $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                    $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                     $number->status        = 'assigned';
                                     $number->save();
 
@@ -6342,21 +6346,13 @@ POSTXML;
                             if (is_array($data)) {
                                 if (array_key_exists('0', $data) && array_key_exists('status', $data[0]) && $data[0]['status'] == 'PAYMENT_SUCCESS') {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $number->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $number->price,
-                                        'type'           => Invoices::TYPE_NUMBERS,
-                                        'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
-                                        'transaction_id' => $data[0]['id'],
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $data[0]['id'], $number->currency_id, Invoices::TYPE_NUMBERS);
+
 
                                     if ($invoice) {
                                         $current               = Carbon::now();
                                         $number->user_id       = auth()->user()->id;
-                                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                         $number->status        = 'assigned';
                                         $number->save();
 
@@ -6422,6 +6418,52 @@ POSTXML;
                         'message' => __('locale.payment_gateways.not_found'),
                     ]);
 
+                case PaymentMethods::TYPE_RAZORPAY:
+
+                    $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
+
+                    if ($paymentMethod) {
+
+                        $order_id  = Session::get('razorpay_payment_link_reference_id');
+                        $paymentId = $request->input('razorpay_payment_id');
+
+                        if (isset($order_id) && $order_id == $request->razorpay_payment_link_reference_id && empty($paymentId) === false && $request->razorpay_payment_link_status == 'paid' && $user) {
+
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $paymentId, $number->currency_id, Invoices::TYPE_NUMBERS);
+
+                            if ($invoice) {
+                                $current               = Carbon::now();
+                                $number->user_id       = auth()->user()->id;
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
+                                $number->status        = 'assigned';
+                                $number->save();
+
+                                $this->createNotification('number', $number->number, User::find($number->user_id)->displayName());
+
+                                return redirect()->route('customer.numbers.index')->with([
+                                    'status'  => 'success',
+                                    'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                ]);
+                            }
+
+                            return redirect()->route('customer.numbers.pay', $number->uid)->with([
+                                'status'  => 'error',
+                                'message' => __('locale.exceptions.something_went_wrong'),
+                            ]);
+                        }
+
+                        return redirect()->route('customer.numbers.pay', $number->uid)->with([
+                            'status'  => 'error',
+                            'message' => __('locale.exceptions.something_went_wrong'),
+                        ]);
+
+                    }
+
+                    return redirect()->route('customer.numbers.pay', $number->uid)->with([
+                        'status'  => 'error',
+                        'message' => __('locale.payment_gateways.not_found'),
+                    ]);
+
             }
 
             return redirect()->route('customer.numbers.pay', $number->uid)->with([
@@ -6434,7 +6476,8 @@ POSTXML;
         /**
          * purchase number by authorize net
          */
-        public function authorizeNetNumber(PhoneNumbers $number, Request $request): RedirectResponse
+        public
+        function authorizeNetNumber(PhoneNumbers $number, Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_AUTHORIZE_NET)->first();
 
@@ -6502,11 +6545,27 @@ POSTXML;
 
                     if (isset($result) && $result->getMessages()->getResultCode() == 'Ok' && $result->getTransactionResponse()) {
 
+                        $user         = User::find($number->user_id);
+                        $price        = $number->price;
+                        $taxAmount    = 0;
+                        $total_amount = $price;
+                        $country      = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount    = ($price * $taxRate) / 100;
+                                $total_amount = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => auth()->user()->id,
                             'currency_id'    => $number->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $number->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_NUMBERS,
                             'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                             'transaction_id' => $result->getRefId(),
@@ -6516,7 +6575,7 @@ POSTXML;
                         if ($invoice) {
                             $current               = Carbon::now();
                             $number->user_id       = auth()->user()->id;
-                            $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                             $number->status        = 'assigned';
                             $number->save();
 
@@ -6557,7 +6616,8 @@ POSTXML;
         /**
          * razorpay number payment
          */
-        public function razorpayNumbers(Request $request): RedirectResponse
+        public
+        function razorpayNumbers(Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
 
@@ -6582,11 +6642,28 @@ POSTXML;
                             $response = $api->utility->verifyPaymentSignature($attributes);
 
                             if ($response) {
+
+                                $user         = User::find($number->user_id);
+                                $price        = $number->price;
+                                $taxAmount    = 0;
+                                $total_amount = $price;
+                                $country      = Country::where('name', $user->customer->country)->first();
+
+                                if ($country) {
+                                    $taxRate = AppConfig::getTaxByCountry($country);
+                                    if ($taxRate > 0) {
+                                        $taxAmount    = ($price * $taxRate) / 100;
+                                        $total_amount = $price + $taxAmount;
+                                    }
+                                }
+
                                 $invoice = Invoices::create([
                                     'user_id'        => auth()->user()->id,
                                     'currency_id'    => $number->currency_id,
                                     'payment_method' => $paymentMethod->id,
-                                    'amount'         => $number->price,
+                                    'amount'         => $price,
+                                    'tax'            => $taxAmount,
+                                    'total_amount'   => $total_amount,
                                     'type'           => Invoices::TYPE_NUMBERS,
                                     'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                                     'transaction_id' => $order_id,
@@ -6596,7 +6673,7 @@ POSTXML;
                                 if ($invoice) {
                                     $current               = Carbon::now();
                                     $number->user_id       = auth()->user()->id;
-                                    $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                    $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                     $number->status        = 'assigned';
                                     $number->save();
 
@@ -6651,7 +6728,8 @@ POSTXML;
         /**
          * sslcommerz number payment
          */
-        public function sslcommerzNumbers(Request $request): RedirectResponse
+        public
+        function sslcommerzNumbers(Request $request): RedirectResponse
         {
 
             if (isset($request->status)) {
@@ -6662,11 +6740,27 @@ POSTXML;
                         $number = PhoneNumbers::findByUid($request->get('tran_id'));
 
                         if ($number) {
+                            $user         = User::find($number->user_id);
+                            $price        = $number->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => auth()->user()->id,
                                 'currency_id'    => $number->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $number->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_NUMBERS,
                                 'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                                 'transaction_id' => $request->get('bank_tran_id'),
@@ -6676,7 +6770,7 @@ POSTXML;
                             if ($invoice) {
                                 $current               = Carbon::now();
                                 $number->user_id       = auth()->user()->id;
-                                $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                 $number->status        = 'assigned';
                                 $number->save();
 
@@ -6717,7 +6811,8 @@ POSTXML;
         /**
          * aamarpay number payment
          */
-        public function aamarpayNumbers(Request $request): RedirectResponse
+        public
+        function aamarpayNumbers(Request $request): RedirectResponse
         {
 
             if (isset($request->pay_status) && isset($request->mer_txnid)) {
@@ -6729,11 +6824,27 @@ POSTXML;
                     if ($paymentMethod) {
 
                         if ($number) {
+                            $user         = User::find($number->user_id);
+                            $price        = $number->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => auth()->user()->id,
                                 'currency_id'    => $number->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $number->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_NUMBERS,
                                 'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                                 'transaction_id' => $request->pg_txnid,
@@ -6743,7 +6854,7 @@ POSTXML;
                             if ($invoice) {
                                 $current               = Carbon::now();
                                 $number->user_id       = auth()->user()->id;
-                                $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                 $number->status        = 'assigned';
                                 $number->save();
 
@@ -6784,7 +6895,8 @@ POSTXML;
         /**
          * cancel payment
          */
-        public function cancelledKeywordPayment(Keywords $keyword, Request $request): RedirectResponse
+        public
+        function cancelledKeywordPayment(Keywords $keyword, Request $request): RedirectResponse
         {
 
             $payment_method = Session::get('payment_method');
@@ -6825,7 +6937,8 @@ POSTXML;
         /**
          * purchase keyword by braintree
          */
-        public function braintreeKeyword(Keywords $keyword, Request $request): RedirectResponse
+        public
+        function braintreeKeyword(Keywords $keyword, Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_BRAINTREE)->first();
 
@@ -6850,11 +6963,26 @@ POSTXML;
                     ]);
 
                     if ($result->success && isset($result->transaction->id)) {
+
+                        $user      = User::find($keyword->user_id);
+                        $price     = $keyword->price;
+                        $taxAmount = 0;
+                        $country   = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount = ($price * $taxRate) / 100;
+                                $price     = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => auth()->user()->id,
                             'currency_id'    => $keyword->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $keyword->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
                             'type'           => Invoices::TYPE_KEYWORD,
                             'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                             'transaction_id' => $result->transaction->id,
@@ -6864,7 +6992,7 @@ POSTXML;
                         if ($invoice) {
                             $current                = Carbon::now();
                             $keyword->user_id       = auth()->user()->id;
-                            $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                            $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                             $keyword->status        = 'assigned';
                             $keyword->save();
 
@@ -6920,15 +7048,29 @@ POSTXML;
          * @throws Exception
          * @throws GuzzleException
          */
-        public function successfulKeywordPayment(Keywords $keyword, Request $request): RedirectResponse
+        public
+        function successfulKeywordPayment(Keywords $keyword, Request $request): RedirectResponse
         {
-            $payment_method = Session::get('payment_method');
-            if ($payment_method == null) {
-                $payment_method = $request->get('payment_method');
+            $payment_method = Session::get('payment_method') ?? $request->get('payment_method');
+
+            $user         = User::find($keyword->user_id);
+            $price        = $keyword->price;
+            $taxAmount    = 0;
+            $total_amount = $price;
+
+            $description = __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name;
+
+            $country = Country::where('name', $user->customer->country)->first();
+
+            if ($country && ($taxRate = AppConfig::getTaxByCountry($country)) > 0) {
+                $taxAmount    = ($price * $taxRate) / 100;
+                $total_amount += $taxAmount;
             }
+
 
             switch ($payment_method) {
                 case PaymentMethods::TYPE_PAYPAL:
+
                     $token = Session::get('paypal_payment_id');
                     if ($request->get('token') == $token) {
                         $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYPAL)->first();
@@ -6936,89 +7078,103 @@ POSTXML;
                         if ($paymentMethod) {
                             $credentials = json_decode($paymentMethod->options);
 
-                            if ($credentials->environment == 'sandbox') {
-                                $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
-                            } else {
-                                $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
-                            }
-
-                            $client = new PayPalHttpClient($environment);
-
-                            $request = new OrdersCaptureRequest($token);
-                            $request->prefer('return=representation');
-
                             try {
-                                // Call API with your client and get a response for your call
-                                $response = $client->execute($request);
+                                $client = PaypalServerSdkClientBuilder::init()
+                                    ->clientCredentialsAuthCredentials(
+                                        ClientCredentialsAuthCredentialsBuilder::init(
+                                            $credentials->client_id,
+                                            $credentials->secret
+                                        )
+                                    );
 
-                                if ($response->statusCode == '201' && $response->result->status == 'COMPLETED' && isset($response->id)) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $keyword->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
-                                        'type'           => Invoices::TYPE_KEYWORD,
-                                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                        'transaction_id' => $response->id,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                if ($credentials->environment == 'sandbox') {
+                                    $client->environment(Environment::SANDBOX);
+                                } else {
+                                    $client->environment(Environment::PRODUCTION);
+                                }
 
-                                    if ($invoice) {
-                                        $current                = Carbon::now();
-                                        $keyword->user_id       = auth()->user()->id;
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
-                                        $keyword->status        = 'assigned';
-                                        $keyword->save();
+// Add logging configuration and build the client
+                                $client = $client->loggingConfiguration(
+                                    LoggingConfigurationBuilder::init()
+                                        ->level(LogLevel::INFO)
+                                        ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                        ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                                )->build();
 
-                                        $this->createNotification('keyword', $keyword->keyword_name, User::find($keyword->user_id)->displayName());
 
-                                        if (Helper::app_config('keyword_notification_email')) {
-                                            $admin = User::find(1);
-                                            $admin->notify(new KeywordPurchase(route('admin.keywords.show', $keyword->uid)));
+                                $collect = [
+                                    'id'     => $token,
+                                    'prefer' => 'return=minimal',
+                                ];
+
+                                try {
+                                    $response = $client->getOrdersController()->ordersCapture($collect);
+
+                                    if ($response->isSuccess() && ! empty($response->getResult()->getStatus()) && $response->getResult()->getStatus() == 'COMPLETED' && ! empty($response->getResult()->getId())) {
+
+                                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->getResult()->getId(), $keyword->currency_id, Invoices::TYPE_KEYWORD);
+
+                                        if ($invoice) {
+                                            $current                = Carbon::now();
+                                            $keyword->user_id       = auth()->user()->id;
+                                            $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
+                                            $keyword->status        = 'assigned';
+                                            $keyword->save();
+
+                                            $this->createNotification('keyword', $keyword->keyword_name, User::find($keyword->user_id)->displayName());
+
+                                            if (Helper::app_config('keyword_notification_email')) {
+                                                $admin = User::find(1);
+                                                $admin->notify(new KeywordPurchase(route('admin.keywords.show', $keyword->uid)));
+                                            }
+
+                                            $user = auth()->user();
+
+                                            if ($user->customer->getNotifications()['keyword'] == 'yes') {
+                                                $user->notify(new KeywordPurchase(route('customer.keywords.show', $keyword->uid)));
+                                            }
+
+                                            return redirect()->route('customer.keywords.index')->with([
+                                                'status'  => 'success',
+                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            ]);
                                         }
 
-                                        $user = auth()->user();
-
-                                        if ($user->customer->getNotifications()['keyword'] == 'yes') {
-                                            $user->notify(new KeywordPurchase(route('customer.keywords.show', $keyword->uid)));
-                                        }
-
-                                        return redirect()->route('customer.keywords.index')->with([
-                                            'status'  => 'success',
-                                            'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                        return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
+                                            'status'  => 'error',
+                                            'message' => __('locale.exceptions.something_went_wrong'),
                                         ]);
                                     }
 
                                     return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
-                                        'status'  => 'error',
-                                        'message' => __('locale.exceptions.something_went_wrong'),
+                                        'status'  => 'info',
+                                        'message' => __('locale.sender_id.payment_cancelled'),
                                     ]);
 
+                                } catch (ApiException $exception) {
+
+                                    return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
+                                        'status'  => 'error',
+                                        'message' => $exception->getMessage(),
+                                    ]);
                                 }
 
-                            } catch (Exception $ex) {
+                            } catch (OAuthProviderException $exception) {
+
                                 return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
                                     'status'  => 'error',
-                                    'message' => $ex->getMessage(),
+                                    'message' => $exception->getMessage(),
                                 ]);
                             }
-
-                            return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
-                                'status'  => 'info',
-                                'message' => __('locale.sender_id.payment_cancelled'),
-                            ]);
                         }
 
                         return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
                             'status'  => 'error',
-                            'message' => __('locale.payment_gateways.not_found'),
+                            'message' => __('locale.exceptions.invalid_action'),
                         ]);
                     }
+                    break;
 
-                    return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
-                        'status'  => 'error',
-                        'message' => __('locale.exceptions.invalid_action'),
-                    ]);
 
                 case PaymentMethods::TYPE_STRIPE:
                     $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_STRIPE)->first();
@@ -7033,21 +7189,12 @@ POSTXML;
                             $response = $stripe->checkout->sessions->retrieve($session_id);
 
                             if ($response->payment_status == 'paid') {
-                                $invoice = Invoices::create([
-                                    'user_id'        => auth()->user()->id,
-                                    'currency_id'    => $keyword->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $keyword->price,
-                                    'type'           => Invoices::TYPE_KEYWORD,
-                                    'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                    'transaction_id' => $response->payment_intent,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->payment_intent, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                 if ($invoice) {
                                     $current                = Carbon::now();
                                     $keyword->user_id       = auth()->user()->id;
-                                    $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                    $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                     $keyword->status        = 'assigned';
                                     $keyword->save();
 
@@ -7097,21 +7244,12 @@ POSTXML;
                     $paymentMethod = PaymentMethods::where('status', true)->where('type', $payment_method)->first();
 
                     if ($paymentMethod) {
-                        $invoice = Invoices::create([
-                            'user_id'        => auth()->user()->id,
-                            'currency_id'    => $keyword->currency_id,
-                            'payment_method' => $paymentMethod->id,
-                            'amount'         => $keyword->price,
-                            'type'           => Invoices::TYPE_KEYWORD,
-                            'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                            'transaction_id' => $keyword->uid,
-                            'status'         => Invoices::STATUS_PAID,
-                        ]);
+                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $keyword->uid, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                         if ($invoice) {
                             $current                = Carbon::now();
                             $keyword->user_id       = auth()->user()->id;
-                            $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                            $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                             $keyword->status        = 'assigned';
                             $keyword->save();
 
@@ -7165,21 +7303,12 @@ POSTXML;
                                 $response = $paynow->pollTransaction($pollurl);
 
                                 if ($response->paid()) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $keyword->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
-                                        'type'           => Invoices::TYPE_KEYWORD,
-                                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                        'transaction_id' => $response->reference(),
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $response->reference(), $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                     if ($invoice) {
                                         $current                = Carbon::now();
                                         $keyword->user_id       = auth()->user()->id;
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                         $keyword->status        = 'assigned';
                                         $keyword->save();
 
@@ -7241,21 +7370,12 @@ POSTXML;
 
                             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_INSTAMOJO)->first();
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $keyword->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $keyword->price,
-                                'type'           => Invoices::TYPE_KEYWORD,
-                                'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                'transaction_id' => $request->get('payment_id'),
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('payment_id'), $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                             if ($invoice) {
                                 $current                = Carbon::now();
                                 $keyword->user_id       = auth()->user()->id;
-                                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                 $keyword->status        = 'assigned';
                                 $keyword->save();
 
@@ -7327,21 +7447,12 @@ POSTXML;
 
                         $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYUMONEY)->first();
 
-                        $invoice = Invoices::create([
-                            'user_id'        => auth()->user()->id,
-                            'currency_id'    => $keyword->currency_id,
-                            'payment_method' => $paymentMethod->id,
-                            'amount'         => $keyword->price,
-                            'type'           => Invoices::TYPE_KEYWORD,
-                            'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                            'transaction_id' => $txnid,
-                            'status'         => Invoices::STATUS_PAID,
-                        ]);
+                        $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $txnid, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                         if ($invoice) {
                             $current                = Carbon::now();
                             $keyword->user_id       = auth()->user()->id;
-                            $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                            $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                             $keyword->status        = 'assigned';
                             $keyword->save();
 
@@ -7432,21 +7543,12 @@ POSTXML;
                             if (isset($request->TransID) && isset($request->CCDapproval)) {
                                 $invoice_exist = Invoices::where('transaction_id', $request->TransID)->first();
                                 if ( ! $invoice_exist) {
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $keyword->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
-                                        'type'           => Invoices::TYPE_KEYWORD,
-                                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                        'transaction_id' => $request->TransID,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->TransID, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                     if ($invoice) {
                                         $current                = Carbon::now();
                                         $keyword->user_id       = auth()->user()->id;
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                         $keyword->status        = 'assigned';
                                         $keyword->save();
 
@@ -7512,21 +7614,12 @@ POSTXML;
                             if (isset($get_response) && is_array($get_response) && array_key_exists('status', $get_response)) {
                                 if ($get_response['success'] == 0) {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $keyword->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
-                                        'type'           => Invoices::TYPE_KEYWORD,
-                                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                        'transaction_id' => $request->tx_reference,
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->tx_reference, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                     if ($invoice) {
                                         $current                = Carbon::now();
                                         $keyword->user_id       = auth()->user()->id;
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                         $keyword->status        = 'assigned';
                                         $keyword->save();
 
@@ -7587,21 +7680,12 @@ POSTXML;
                     if (isset($request->status)) {
                         if ($request->status == 'SUCCESS') {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $keyword->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $keyword->price,
-                                'type'           => Invoices::TYPE_KEYWORD,
-                                'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                'transaction_id' => $request->get('txnid'),
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $request->get('txnid'), $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                             if ($invoice) {
                                 $current                = Carbon::now();
                                 $keyword->user_id       = auth()->user()->id;
-                                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                 $keyword->status        = 'assigned';
                                 $keyword->save();
 
@@ -7693,21 +7777,13 @@ POSTXML;
 
                         if (is_array($result) && array_key_exists('code', $result) && array_key_exists('message', $result)) {
                             if ($result['code'] == '00') {
-                                $invoice = Invoices::create([
-                                    'user_id'        => auth()->user()->id,
-                                    'currency_id'    => $keyword->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $keyword->price,
-                                    'type'           => Invoices::TYPE_KEYWORD,
-                                    'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                    'transaction_id' => $transaction_id,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $transaction_id, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                 if ($invoice) {
                                     $current                = Carbon::now();
                                     $keyword->user_id       = auth()->user()->id;
-                                    $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                    $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                     $keyword->status        = 'assigned';
                                     $keyword->save();
 
@@ -7764,10 +7840,10 @@ POSTXML;
 
                             if ($credentials->environment == 'sandbox') {
                                 $auth_url    = 'https://sandbox.payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             } else {
                                 $auth_url    = 'https://payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             }
 
                             $headers = [
@@ -7818,9 +7894,6 @@ POSTXML;
                                 curl_setopt($curl, CURLOPT_URL, $payment_url);
                                 curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
                                 curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-                                curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-                                curl_setopt($curl, CURLOPT_POST, 1);
-                                curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode(['order_id' => $request->get('order_id')]));
                                 curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
 
                                 $payment_data = curl_exec($curl);
@@ -7853,21 +7926,12 @@ POSTXML;
                                         ]);
                                     }
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $keyword->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
-                                        'type'           => Invoices::TYPE_KEYWORD,
-                                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                        'transaction_id' => $request->get('order_id'),
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $price, $taxAmount, $description, $request->get('order_id'), $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                     if ($invoice) {
                                         $current                = Carbon::now();
                                         $keyword->user_id       = auth()->user()->id;
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                         $keyword->status        = 'assigned';
                                         $keyword->save();
 
@@ -7931,21 +7995,12 @@ POSTXML;
 
                         if ($payment->isPaid()) {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $keyword->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $keyword->price,
-                                'type'           => Invoices::TYPE_KEYWORD,
-                                'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                'transaction_id' => $payment_id,
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $price, $taxAmount, $description, $payment_id, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                             if ($invoice) {
                                 $current                = Carbon::now();
                                 $keyword->user_id       = auth()->user()->id;
-                                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                 $keyword->status        = 'assigned';
                                 $keyword->save();
 
@@ -7996,21 +8051,12 @@ POSTXML;
                             if (isset($response) && is_array($response) && array_key_exists('data', $response) && array_key_exists('result', $response)) {
                                 if ($response['result'] == 'SUCCESS' && array_key_exists('0', $response['data']) && $response['data'][0]['payment_status'] == 'COMPLETED') {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $keyword->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
-                                        'type'           => Invoices::TYPE_KEYWORD,
-                                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                        'transaction_id' => $response['data'][0]['transid'],
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $price, $taxAmount, $description, $response['data'][0]['transid'], $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                     if ($invoice) {
                                         $current                = Carbon::now();
                                         $keyword->user_id       = auth()->user()->id;
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                         $keyword->status        = 'assigned';
                                         $keyword->save();
 
@@ -8105,21 +8151,12 @@ POSTXML;
                     if (isset($result->getData()->status) && isset($result->getData()->message)) {
                         if ($result->getData()->status == 'success') {
 
-                            $invoice = Invoices::create([
-                                'user_id'        => auth()->user()->id,
-                                'currency_id'    => $keyword->currency_id,
-                                'payment_method' => $paymentMethod->id,
-                                'amount'         => $keyword->price,
-                                'type'           => Invoices::TYPE_KEYWORD,
-                                'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                'transaction_id' => $result->getData()->transaction_id,
-                                'status'         => Invoices::STATUS_PAID,
-                            ]);
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $price, $taxAmount, $description, $result->getData()->transaction_id, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                             if ($invoice) {
                                 $current                = Carbon::now();
                                 $keyword->user_id       = auth()->user()->id;
-                                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                 $keyword->status        = 'assigned';
                                 $keyword->save();
 
@@ -8169,21 +8206,12 @@ POSTXML;
 
                     }
 
-                    $invoice = Invoices::create([
-                        'user_id'        => auth()->user()->id,
-                        'currency_id'    => $keyword->currency_id,
-                        'payment_method' => $paymentMethod->id,
-                        'amount'         => $keyword->price,
-                        'type'           => Invoices::TYPE_KEYWORD,
-                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                        'transaction_id' => $order_id,
-                        'status'         => Invoices::STATUS_PAID,
-                    ]);
+                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $price, $taxAmount, $description, $order_id, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                     if ($invoice) {
                         $current                = Carbon::now();
                         $keyword->user_id       = auth()->user()->id;
-                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                         $keyword->status        = 'assigned';
                         $keyword->save();
 
@@ -8231,22 +8259,12 @@ POSTXML;
                             }
 
                             if ($data->InvoiceStatus == 'Paid') {
-
-                                $invoice = Invoices::create([
-                                    'user_id'        => auth()->user()->id,
-                                    'currency_id'    => $keyword->currency_id,
-                                    'payment_method' => $paymentMethod->id,
-                                    'amount'         => $keyword->price,
-                                    'type'           => Invoices::TYPE_KEYWORD,
-                                    'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                    'transaction_id' => $data->InvoiceId,
-                                    'status'         => Invoices::STATUS_PAID,
-                                ]);
+                                $invoice = $this->createInvoice($user, $paymentMethod, $price, $price, $taxAmount, $description, $data->InvoiceId, $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                 if ($invoice) {
                                     $current                = Carbon::now();
                                     $keyword->user_id       = auth()->user()->id;
-                                    $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                    $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                     $keyword->status        = 'assigned';
                                     $keyword->save();
 
@@ -8327,21 +8345,12 @@ POSTXML;
                             if (is_array($data)) {
                                 if (array_key_exists('0', $data) && array_key_exists('status', $data[0]) && $data[0]['status'] == 'PAYMENT_SUCCESS') {
 
-                                    $invoice = Invoices::create([
-                                        'user_id'        => auth()->user()->id,
-                                        'currency_id'    => $keyword->currency_id,
-                                        'payment_method' => $paymentMethod->id,
-                                        'amount'         => $keyword->price,
-                                        'type'           => Invoices::TYPE_KEYWORD,
-                                        'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
-                                        'transaction_id' => $data[0]['id'],
-                                        'status'         => Invoices::STATUS_PAID,
-                                    ]);
+                                    $invoice = $this->createInvoice($user, $paymentMethod, $price, $price, $taxAmount, $description, $data[0]['id'], $keyword->currency_id, Invoices::TYPE_KEYWORD);
 
                                     if ($invoice) {
                                         $current                = Carbon::now();
                                         $keyword->user_id       = auth()->user()->id;
-                                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                         $keyword->status        = 'assigned';
                                         $keyword->save();
 
@@ -8417,6 +8426,63 @@ POSTXML;
                         'message' => __('locale.payment_gateways.not_found'),
                     ]);
 
+                case PaymentMethods::TYPE_RAZORPAY:
+
+                    $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
+
+                    if ($paymentMethod) {
+
+                        $order_id  = Session::get('razorpay_payment_link_reference_id');
+                        $paymentId = $request->input('razorpay_payment_id');
+
+                        if (isset($order_id) && $order_id == $request->razorpay_payment_link_reference_id && empty($paymentId) === false && $request->razorpay_payment_link_status == 'paid' && $user) {
+
+                            $invoice = $this->createInvoice($user, $paymentMethod, $price, $total_amount, $taxAmount, $description, $paymentId, $keyword->currency_id, Invoices::TYPE_KEYWORD);
+
+                            if ($invoice) {
+                                $current                = Carbon::now();
+                                $keyword->user_id       = auth()->user()->id;
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
+                                $keyword->status        = 'assigned';
+                                $keyword->save();
+
+                                $this->createNotification('keyword', $keyword->keyword_name, User::find($keyword->user_id)->displayName());
+
+                                if (Helper::app_config('keyword_notification_email')) {
+                                    $admin = User::find(1);
+                                    $admin->notify(new KeywordPurchase(route('admin.keywords.show', $keyword->uid)));
+                                }
+
+                                $user = auth()->user();
+
+                                if ($user->customer->getNotifications()['keyword'] == 'yes') {
+                                    $user->notify(new KeywordPurchase(route('customer.keywords.show', $keyword->uid)));
+                                }
+
+                                return redirect()->route('customer.keywords.index')->with([
+                                    'status'  => 'success',
+                                    'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                ]);
+                            }
+
+                            return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
+                                'status'  => 'error',
+                                'message' => __('locale.exceptions.something_went_wrong'),
+                            ]);
+                        }
+
+                        return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
+                            'status'  => 'error',
+                            'message' => __('locale.exceptions.something_went_wrong'),
+                        ]);
+
+                    }
+
+                    return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
+                        'status'  => 'error',
+                        'message' => __('locale.payment_gateways.not_found'),
+                    ]);
+
             }
 
             return redirect()->route('customer.keywords.pay', $keyword->uid)->with([
@@ -8429,7 +8495,8 @@ POSTXML;
         /**
          * purchase Keyword by authorize net
          */
-        public function authorizeNetKeyword(Keywords $keyword, Request $request): RedirectResponse
+        public
+        function authorizeNetKeyword(Keywords $keyword, Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_AUTHORIZE_NET)->first();
 
@@ -8497,11 +8564,27 @@ POSTXML;
 
                     if (isset($result) && $result->getMessages()->getResultCode() == 'Ok' && $result->getTransactionResponse()) {
 
+                        $user         = User::find($keyword->user_id);
+                        $price        = $keyword->price;
+                        $taxAmount    = 0;
+                        $total_amount = $price;
+                        $country      = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount    = ($price * $taxRate) / 100;
+                                $total_amount = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => auth()->user()->id,
                             'currency_id'    => $keyword->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $keyword->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_KEYWORD,
                             'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                             'transaction_id' => $result->getRefId(),
@@ -8511,7 +8594,7 @@ POSTXML;
                         if ($invoice) {
                             $current                = Carbon::now();
                             $keyword->user_id       = auth()->user()->id;
-                            $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                            $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                             $keyword->status        = 'assigned';
                             $keyword->save();
 
@@ -8563,7 +8646,8 @@ POSTXML;
         /**
          * razorpay Keywords payment
          */
-        public function razorpayKeywords(Request $request): RedirectResponse
+        public
+        function razorpayKeywords(Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
 
@@ -8588,11 +8672,28 @@ POSTXML;
                             $response = $api->utility->verifyPaymentSignature($attributes);
 
                             if ($response) {
+
+                                $user         = User::find($keyword->user_id);
+                                $price        = $keyword->price;
+                                $taxAmount    = 0;
+                                $total_amount = $price;
+                                $country      = Country::where('name', $user->customer->country)->first();
+
+                                if ($country) {
+                                    $taxRate = AppConfig::getTaxByCountry($country);
+                                    if ($taxRate > 0) {
+                                        $taxAmount    = ($price * $taxRate) / 100;
+                                        $total_amount = $price + $taxAmount;
+                                    }
+                                }
+
                                 $invoice = Invoices::create([
                                     'user_id'        => auth()->user()->id,
                                     'currency_id'    => $keyword->currency_id,
                                     'payment_method' => $paymentMethod->id,
-                                    'amount'         => $keyword->price,
+                                    'amount'         => $price,
+                                    'tax'            => $taxAmount,
+                                    'total_amount'   => $total_amount,
                                     'type'           => Invoices::TYPE_KEYWORD,
                                     'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                                     'transaction_id' => $order_id,
@@ -8602,7 +8703,7 @@ POSTXML;
                                 if ($invoice) {
                                     $current                = Carbon::now();
                                     $keyword->user_id       = auth()->user()->id;
-                                    $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                    $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                     $keyword->status        = 'assigned';
                                     $keyword->save();
 
@@ -8668,7 +8769,8 @@ POSTXML;
         /**
          * sslcommerz keyword payment
          */
-        public function sslcommerzKeywords(Request $request): RedirectResponse
+        public
+        function sslcommerzKeywords(Request $request): RedirectResponse
         {
 
             if (isset($request->status)) {
@@ -8679,11 +8781,28 @@ POSTXML;
                         $keyword = Keywords::findByUid($request->get('tran_id'));
 
                         if ($keyword) {
+
+                            $user         = User::find($keyword->user_id);
+                            $price        = $keyword->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => auth()->user()->id,
                                 'currency_id'    => $keyword->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $keyword->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_KEYWORD,
                                 'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                                 'transaction_id' => $request->get('bank_tran_id'),
@@ -8693,7 +8812,7 @@ POSTXML;
                             if ($invoice) {
                                 $current                = Carbon::now();
                                 $keyword->user_id       = auth()->user()->id;
-                                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                 $keyword->status        = 'assigned';
                                 $keyword->save();
 
@@ -8745,7 +8864,8 @@ POSTXML;
         /**
          * aamarpay keyword payment
          */
-        public function aamarpayKeywords(Request $request): RedirectResponse
+        public
+        function aamarpayKeywords(Request $request): RedirectResponse
         {
 
             if (isset($request->pay_status) && isset($request->mer_txnid)) {
@@ -8757,11 +8877,28 @@ POSTXML;
                     if ($paymentMethod) {
 
                         if ($keyword) {
+
+                            $user         = User::find($keyword->user_id);
+                            $price        = $keyword->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => auth()->user()->id,
                                 'currency_id'    => $keyword->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $keyword->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_KEYWORD,
                                 'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                                 'transaction_id' => $request->pg_txnid,
@@ -8771,7 +8908,7 @@ POSTXML;
                             if ($invoice) {
                                 $current                = Carbon::now();
                                 $keyword->user_id       = auth()->user()->id;
-                                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                 $keyword->status        = 'assigned';
                                 $keyword->save();
 
@@ -8826,7 +8963,8 @@ POSTXML;
          *
          * @throws Exception
          */
-        public function successfulSubscriptionPayment(Plan $plan, Request $request): RedirectResponse
+        public
+        function successfulSubscriptionPayment(Plan $plan, Request $request): RedirectResponse
         {
             $payment_method = Session::get('payment_method');
             if ($payment_method == null) {
@@ -8836,7 +8974,6 @@ POSTXML;
             switch ($payment_method) {
 
                 case PaymentMethods::TYPE_PAYPAL:
-
                     $token = Session::get('paypal_payment_id');
                     if ($request->get('token') == $token) {
                         $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYPAL)->first();
@@ -8844,62 +8981,84 @@ POSTXML;
                         if ($paymentMethod) {
                             $credentials = json_decode($paymentMethod->options);
 
-                            if ($credentials->environment == 'sandbox') {
-                                $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
-                            } else {
-                                $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
-                            }
-
-                            $client = new PayPalHttpClient($environment);
-
-                            $request = new OrdersCaptureRequest($token);
-                            $request->prefer('return=representation');
-
                             try {
-                                // Call API with your client and get a response for your call
-                                $response = $client->execute($request);
+                                $client = PaypalServerSdkClientBuilder::init()
+                                    ->clientCredentialsAuthCredentials(
+                                        ClientCredentialsAuthCredentialsBuilder::init(
+                                            $credentials->client_id,
+                                            $credentials->secret
+                                        )
+                                    );
 
-                                if ($response->statusCode == '201' && $response->result->status == 'COMPLETED' && isset($response->id)) {
-                                    $getSubscriptionData = $this->updateSubscriptionData($plan, $paymentMethod, $response->id);
+                                if ($credentials->environment == 'sandbox') {
+                                    $client->environment(Environment::SANDBOX);
+                                } else {
+                                    $client->environment(Environment::PRODUCTION);
+                                }
 
-                                    if ($getSubscriptionData) {
+// Add logging configuration and build the client
+                                $client = $client->loggingConfiguration(
+                                    LoggingConfigurationBuilder::init()
+                                        ->level(LogLevel::INFO)
+                                        ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                        ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                                )->build();
 
-                                        return redirect()->route('customer.subscriptions.index')->with([
-                                            'status'  => 'success',
-                                            'message' => __('locale.payment_gateways.payment_successfully_made'),
+
+                                $collect = [
+                                    'id'     => $token,
+                                    'prefer' => 'return=minimal',
+                                ];
+
+                                try {
+                                    $response = $client->getOrdersController()->ordersCapture($collect);
+
+                                    if ($response->isSuccess() && ! empty($response->getResult()->getStatus()) && $response->getResult()->getStatus() == 'COMPLETED' && ! empty($response->getResult()->getId())) {
+                                        $getSubscriptionData = $this->updateSubscriptionData($plan, $paymentMethod, $response->getResult()->getId());
+
+                                        if ($getSubscriptionData) {
+
+                                            return redirect()->route('customer.subscriptions.index')->with([
+                                                'status'  => 'success',
+                                                'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                            ]);
+                                        }
+
+                                        return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
+                                            'status'  => 'error',
+                                            'message' => __('locale.exceptions.something_went_wrong'),
                                         ]);
+
                                     }
 
                                     return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
-                                        'status'  => 'error',
-                                        'message' => __('locale.exceptions.something_went_wrong'),
+                                        'status'  => 'info',
+                                        'message' => __('locale.sender_id.payment_cancelled'),
                                     ]);
 
+                                } catch (ApiException $exception) {
+
+                                    return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
+                                        'status'  => 'error',
+                                        'message' => $exception->getMessage(),
+                                    ]);
                                 }
 
-                            } catch (Exception $ex) {
+                            } catch (OAuthProviderException $exception) {
+
                                 return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
                                     'status'  => 'error',
-                                    'message' => $ex->getMessage(),
+                                    'message' => $exception->getMessage(),
                                 ]);
                             }
-
-                            return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
-                                'status'  => 'info',
-                                'message' => __('locale.sender_id.payment_cancelled'),
-                            ]);
                         }
 
                         return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
                             'status'  => 'error',
-                            'message' => __('locale.payment_gateways.not_found'),
+                            'message' => __('locale.exceptions.invalid_action'),
                         ]);
                     }
-
-                    return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
-                        'status'  => 'error',
-                        'message' => __('locale.exceptions.invalid_action'),
-                    ]);
+                    break;
 
                 case PaymentMethods::TYPE_STRIPE:
                     $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_STRIPE)->first();
@@ -9420,10 +9579,10 @@ POSTXML;
 
                             if ($credentials->environment == 'sandbox') {
                                 $auth_url    = 'https://sandbox.payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             } else {
                                 $auth_url    = 'https://payhere.lk/merchant/v1/oauth/token';
-                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search';
+                                $payment_url = 'https://payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                             }
 
                             $headers = [
@@ -9473,9 +9632,6 @@ POSTXML;
                                 curl_setopt($curl, CURLOPT_URL, $payment_url);
                                 curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
                                 curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-                                curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-                                curl_setopt($curl, CURLOPT_POST, 1);
-                                curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode(['order_id' => $request->get('order_id')]));
                                 curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
 
                                 $payment_data = curl_exec($curl);
@@ -9936,6 +10092,45 @@ POSTXML;
                         'message' => __('locale.payment_gateways.not_found'),
                     ]);
 
+                case PaymentMethods::TYPE_RAZORPAY:
+
+                    $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
+
+                    if ($paymentMethod) {
+
+                        $order_id  = Session::get('razorpay_payment_link_reference_id');
+                        $paymentId = $request->input('razorpay_payment_id');
+
+                        if (isset($order_id) && $order_id == $request->razorpay_payment_link_reference_id && empty($paymentId) === false && $request->razorpay_payment_link_status == 'paid') {
+
+                            $getSubscriptionData = $this->updateSubscriptionData($plan, $paymentMethod, $paymentId);
+
+                            if ($getSubscriptionData) {
+
+                                return redirect()->route('customer.subscriptions.index')->with([
+                                    'status'  => 'success',
+                                    'message' => __('locale.payment_gateways.payment_successfully_made'),
+                                ]);
+                            }
+
+                            return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
+                                'status'  => 'error',
+                                'message' => __('locale.exceptions.something_went_wrong'),
+                            ]);
+                        }
+
+                        return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
+                            'status'  => 'error',
+                            'message' => __('locale.exceptions.something_went_wrong'),
+                        ]);
+
+                    }
+
+                    return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
+                        'status'  => 'error',
+                        'message' => __('locale.payment_gateways.not_found'),
+                    ]);
+
             }
 
             return redirect()->route('customer.subscriptions.purchase', $plan->uid)->with([
@@ -9951,7 +10146,8 @@ POSTXML;
          *
          * @return void
          */
-        public function planSenderID($plan, $user)
+        public
+        function planSenderID($plan, $user)
         {
             if (isset($plan->getOptions()['sender_id']) && $plan->getOption('sender_id') !== null) {
                 $sender_id = Senderid::where('sender_id', $plan->getOption('sender_id'))->where('user_id', $user->id)->first();
@@ -9965,7 +10161,7 @@ POSTXML;
                         'frequency_amount' => $plan->getOption('sender_id_frequency_amount'),
                         'frequency_unit'   => $plan->getOption('sender_id_frequency_unit'),
                         'currency_id'      => $plan->currency->id,
-                        'validity_date'    => $current->add($plan->getOption('sender_id_frequency_unit'), $plan->getOption('sender_id_frequency_amount')),
+                        'validity_date'    => (int) $current->add($plan->getOption('sender_id_frequency_unit'), $plan->getOption('sender_id_frequency_amount')),
                         'payment_claimed'  => true,
                         'user_id'          => $user->id,
                     ]);
@@ -9976,7 +10172,8 @@ POSTXML;
         /**
          * cancel payment
          */
-        public function cancelledSubscriptionPayment(Plan $plan, Request $request): RedirectResponse
+        public
+        function cancelledSubscriptionPayment(Plan $plan, Request $request): RedirectResponse
         {
 
             $payment_method = Session::get('payment_method');
@@ -10017,7 +10214,8 @@ POSTXML;
         /**
          * purchase sender id by braintree
          */
-        public function braintreeSubscription(Plan $plan, Request $request): RedirectResponse
+        public
+        function braintreeSubscription(Plan $plan, Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_BRAINTREE)->first();
 
@@ -10082,7 +10280,8 @@ POSTXML;
         /**
          * purchase sender id by authorize net
          */
-        public function authorizeNetSubscriptions(Plan $plan, Request $request): RedirectResponse
+        public
+        function authorizeNetSubscriptions(Plan $plan, Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_AUTHORIZE_NET)->first();
 
@@ -10189,7 +10388,8 @@ POSTXML;
         /**
          * razorpay subscription payment
          */
-        public function razorpaySubscriptions(Request $request): RedirectResponse
+        public
+        function razorpaySubscriptions(Request $request): RedirectResponse
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_RAZORPAY)->first();
 
@@ -10268,7 +10468,8 @@ POSTXML;
         /**
          * sslcommerz subscription payment
          */
-        public function sslcommerzSubscriptions(Request $request): RedirectResponse
+        public
+        function sslcommerzSubscriptions(Request $request): RedirectResponse
         {
 
             if (isset($request->status)) {
@@ -10320,7 +10521,8 @@ POSTXML;
         /**
          * aamarpay subscription payment
          */
-        public function aamarpaySubscriptions(Request $request): RedirectResponse
+        public
+        function aamarpaySubscriptions(Request $request): RedirectResponse
         {
 
             if (isset($request->pay_status) && isset($request->mer_txnid)) {
@@ -10375,7 +10577,8 @@ POSTXML;
         /**
          * @return RedirectResponse
          */
-        public function offlinePayment($type, Request $request)
+        public
+        function offlinePayment($type, Request $request)
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_CASH)->first();
 
@@ -10388,9 +10591,10 @@ POSTXML;
 
             switch ($type) {
                 case 'top_up':
-                    $sms_unit = $request->get('sms_unit');
-                    $price    = $request->get('post_data');
-                    $user     = Auth::user();
+                    $sms_unit   = $request->get('sms_unit');
+                    $price      = $request->get('post_data');
+                    $tax_amount = $request->get('tax_amount');
+                    $user       = Auth::user();
 
                     $invoice = Invoices::create([
                         'user_id'        => $user->id,
@@ -10399,6 +10603,7 @@ POSTXML;
                         'amount'         => $price,
                         'type'           => Invoices::TYPE_SUBSCRIPTION,
                         'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $sms_unit . ' ' . __('locale.labels.sms_credit'),
+                        'tax'            => $tax_amount,
                         'transaction_id' => 'top_up|' . $sms_unit,
                         'status'         => Invoices::STATUS_PENDING,
                     ]);
@@ -10454,11 +10659,26 @@ POSTXML;
                     $uid    = $request->get('post_data');
                     $number = PhoneNumbers::findByUid($uid);
 
+
+                    $user      = User::find($number->user_id);
+                    $price     = $number->price;
+                    $taxAmount = 0;
+                    $country   = Country::where('name', $user->customer->country)->first();
+
+                    if ($country) {
+                        $taxRate = AppConfig::getTaxByCountry($country);
+                        if ($taxRate > 0) {
+                            $taxAmount = ($price * $taxRate) / 100;
+                            $price     = $price + $taxAmount;
+                        }
+                    }
+
                     $invoice = Invoices::create([
                         'user_id'        => Auth::user()->id,
                         'currency_id'    => $number->currency_id,
                         'payment_method' => $paymentMethod->id,
-                        'amount'         => $number->price,
+                        'amount'         => $price,
+                        'tax'            => $taxAmount,
                         'type'           => Invoices::TYPE_NUMBERS,
                         'description'    => 'Payment for Number ' . $number->number,
                         'transaction_id' => 'number|' . $uid,
@@ -10487,11 +10707,25 @@ POSTXML;
                     $uid     = $request->get('post_data');
                     $keyword = Keywords::findByUid($uid);
 
+                    $user      = User::find($keyword->user_id);
+                    $price     = $keyword->price;
+                    $taxAmount = 0;
+                    $country   = Country::where('name', $user->customer->country)->first();
+
+                    if ($country) {
+                        $taxRate = AppConfig::getTaxByCountry($country);
+                        if ($taxRate > 0) {
+                            $taxAmount = ($price * $taxRate) / 100;
+                            $price     = $price + $taxAmount;
+                        }
+                    }
+
                     $invoice = Invoices::create([
                         'user_id'        => Auth::user()->id,
                         'currency_id'    => $keyword->currency_id,
                         'payment_method' => $paymentMethod->id,
-                        'amount'         => $keyword->price,
+                        'amount'         => $price,
+                        'tax'            => $taxAmount,
                         'type'           => Invoices::TYPE_KEYWORD,
                         'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                         'transaction_id' => 'keyword|' . $uid,
@@ -10527,17 +10761,18 @@ POSTXML;
                             'send_warning' => false,
                         ]);
                         $subscription->options = json_encode($output);
+                        $subscription->plan_id = $plan->getBillableId();
                         $currentPeriodEndsAt   = $subscription->getPeriodEndsAt($subscription->current_period_ends_at);
 
                     } else {
                         $subscription           = new Subscription();
                         $subscription->user_id  = Auth::user()->id;
                         $subscription->start_at = Carbon::now();
+                        $subscription->plan_id  = $plan->getBillableId();
                         $currentPeriodEndsAt    = $subscription->getPeriodEndsAt(Carbon::now());
                     }
 
                     $subscription->status                 = Subscription::STATUS_NEW;
-                    $subscription->plan_id                = $plan->getBillableId();
                     $subscription->end_period_last_days   = '10';
                     $subscription->current_period_ends_at = $currentPeriodEndsAt;
                     $subscription->end_at                 = null;
@@ -10600,7 +10835,8 @@ POSTXML;
         /**
          * top up by vodacommpesa
          */
-        public function vodacommpesaTopUp(Request $request): RedirectResponse
+        public
+        function vodacommpesaTopUp(Request $request): RedirectResponse
         {
 
             $validator = Validator::make($request->all(), [
@@ -10647,6 +10883,8 @@ POSTXML;
                                 'currency_id'    => $user->customer->subscription->plan->currency->id,
                                 'payment_method' => $paymentMethod->id,
                                 'amount'         => $request->get('price'),
+                                'tax'            => $request->get('tax_amount'),
+                                'total_amount'   => $request->get('price') + $request->get('tax_amount'),
                                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                                 'description'    => __('locale.auth.top_up_sms_unit') . ': ' . $request->get('sms_unit') . ' ' . __('locale.labels.sms_credit'),
                                 'transaction_id' => $result['output_TransactionID'],
@@ -10707,7 +10945,8 @@ POSTXML;
         /**
          * purchase sender id by vodacommpesa
          */
-        public function vodacommpesaSenderID(Senderid $senderid, Request $request): RedirectResponse
+        public
+        function vodacommpesaSenderID(Senderid $senderid, Request $request): RedirectResponse
         {
             $validator = Validator::make($request->all(), [
                 'phone' => 'required|min:9|starts_with:85,84',
@@ -10747,11 +10986,27 @@ POSTXML;
                     if (is_array($result) && array_key_exists('output_ResponseCode', $result) && array_key_exists('output_ResponseDesc', $result)) {
                         if ($result['output_ResponseCode'] == 'INS-0') {
 
+                            $user         = User::find($senderid->user_id);
+                            $price        = $senderid->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => $senderid->user_id,
                                 'currency_id'    => $senderid->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $senderid->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SENDERID,
                                 'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                                 'transaction_id' => $result['output_TransactionID'],
@@ -10760,7 +11015,7 @@ POSTXML;
 
                             if ($invoice) {
                                 $current                   = Carbon::now();
-                                $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                 $senderid->status          = 'active';
                                 $senderid->payment_claimed = true;
                                 $senderid->save();
@@ -10803,7 +11058,8 @@ POSTXML;
         /**
          * purchase number by vodacommpesa
          */
-        public function vodacommpesaNumber(PhoneNumbers $number, Request $request): RedirectResponse
+        public
+        function vodacommpesaNumber(PhoneNumbers $number, Request $request): RedirectResponse
         {
             $validator = Validator::make($request->all(), [
                 'phone' => 'required|min:9|starts_with:85,84',
@@ -10842,11 +11098,27 @@ POSTXML;
                     if (is_array($result) && array_key_exists('output_ResponseCode', $result) && array_key_exists('output_ResponseDesc', $result)) {
                         if ($result['output_ResponseCode'] == 'INS-0') {
 
+                            $user         = User::find($number->user_id);
+                            $price        = $number->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => auth()->user()->id,
                                 'currency_id'    => $number->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $number->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_NUMBERS,
                                 'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                                 'transaction_id' => $result['output_TransactionID'],
@@ -10856,7 +11128,7 @@ POSTXML;
                             if ($invoice) {
                                 $current               = Carbon::now();
                                 $number->user_id       = auth()->user()->id;
-                                $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                                $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                                 $number->status        = 'assigned';
                                 $number->save();
 
@@ -10898,7 +11170,8 @@ POSTXML;
         /**
          * purchase Keyword by vodacommpesa
          */
-        public function vodacommpesaKeyword(Keywords $keyword, Request $request): RedirectResponse
+        public
+        function vodacommpesaKeyword(Keywords $keyword, Request $request): RedirectResponse
         {
             $validator = Validator::make($request->all(), [
                 'phone' => 'required|min:9|starts_with:85,84',
@@ -10938,11 +11211,27 @@ POSTXML;
                     if (is_array($result) && array_key_exists('output_ResponseCode', $result) && array_key_exists('output_ResponseDesc', $result)) {
                         if ($result['output_ResponseCode'] == 'INS-0') {
 
+                            $user         = User::find($keyword->user_id);
+                            $price        = $keyword->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => auth()->user()->id,
                                 'currency_id'    => $keyword->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $keyword->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_KEYWORD,
                                 'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                                 'transaction_id' => $result['output_TransactionID'],
@@ -10952,7 +11241,7 @@ POSTXML;
                             if ($invoice) {
                                 $current                = Carbon::now();
                                 $keyword->user_id       = auth()->user()->id;
-                                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                                 $keyword->status        = 'assigned';
                                 $keyword->save();
 
@@ -11005,7 +11294,8 @@ POSTXML;
         /**
          * purchase sender id by vodacommpesa
          */
-        public function vodacommpesaSubscriptions(Plan $plan, Request $request): RedirectResponse
+        public
+        function vodacommpesaSubscriptions(Plan $plan, Request $request): RedirectResponse
         {
             $validator = Validator::make($request->all(), [
                 'phone' => 'required|min:9|starts_with:85,84',
@@ -11095,7 +11385,8 @@ POSTXML;
          *
          * @return RedirectResponse
          */
-        public function payherelkSenderID(Senderid $senderid, Request $request)
+        public
+        function payherelkSenderID(Senderid $senderid, Request $request)
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_PAYHERELK)->first();
 
@@ -11106,10 +11397,10 @@ POSTXML;
 
                     if ($credentials->environment == 'sandbox') {
                         $auth_url    = 'https://sandbox.payhere.lk/merchant/v1/oauth/token';
-                        $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search';
+                        $payment_url = 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                     } else {
                         $auth_url    = 'https://payhere.lk/merchant/v1/oauth/token';
-                        $payment_url = 'https://payhere.lk/merchant/v1/payment/search';
+                        $payment_url = 'https://payhere.lk/merchant/v1/payment/search?order_id=' . $request->get('order_id');
                     }
 
                     $headers = [
@@ -11160,9 +11451,6 @@ POSTXML;
                         curl_setopt($curl, CURLOPT_URL, $payment_url);
                         curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
                         curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-                        curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-                        curl_setopt($curl, CURLOPT_POST, 1);
-                        curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode(['order_id' => $request->get('order_id')]));
                         curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
 
                         $payment_data = curl_exec($curl);
@@ -11195,11 +11483,27 @@ POSTXML;
                                 ]);
                             }
 
+                            $user         = User::find($senderid->user_id);
+                            $price        = $senderid->price;
+                            $taxAmount    = 0;
+                            $total_amount = $price;
+                            $country      = Country::where('name', $user->customer->country)->first();
+
+                            if ($country) {
+                                $taxRate = AppConfig::getTaxByCountry($country);
+                                if ($taxRate > 0) {
+                                    $taxAmount    = ($price * $taxRate) / 100;
+                                    $total_amount = $price + $taxAmount;
+                                }
+                            }
+
                             $invoice = Invoices::create([
                                 'user_id'        => $senderid->user_id,
                                 'currency_id'    => $senderid->currency_id,
                                 'payment_method' => $paymentMethod->id,
-                                'amount'         => $senderid->price,
+                                'amount'         => $price,
+                                'tax'            => $taxAmount,
+                                'total_amount'   => $total_amount,
                                 'type'           => Invoices::TYPE_SENDERID,
                                 'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                                 'transaction_id' => $request->get('order_id'),
@@ -11208,7 +11512,7 @@ POSTXML;
 
                             if ($invoice) {
                                 $current                   = Carbon::now();
-                                $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                                $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                                 $senderid->status          = 'active';
                                 $senderid->payment_claimed = true;
                                 $senderid->save();
@@ -11258,7 +11562,8 @@ POSTXML;
          *
          * @return JsonResponse
          */
-        public function easypayCallback(Request $request)
+        public
+        function easypayCallback(Request $request)
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_EASYPAY)->first();
 
@@ -11271,11 +11576,27 @@ POSTXML;
 
                     $senderid = Senderid::findByUid($post_data);
 
+                    $user         = User::find($senderid->user_id);
+                    $price        = $senderid->price;
+                    $taxAmount    = 0;
+                    $total_amount = $price;
+                    $country      = Country::where('name', $user->customer->country)->first();
+
+                    if ($country) {
+                        $taxRate = AppConfig::getTaxByCountry($country);
+                        if ($taxRate > 0) {
+                            $taxAmount    = ($price * $taxRate) / 100;
+                            $total_amount = $price + $taxAmount;
+                        }
+                    }
+
                     $invoice = Invoices::create([
                         'user_id'        => $senderid->user_id,
                         'currency_id'    => $senderid->currency_id,
                         'payment_method' => $paymentMethod->id,
-                        'amount'         => $senderid->price,
+                        'amount'         => $price,
+                        'tax'            => $taxAmount,
+                        'total_amount'   => $total_amount,
                         'type'           => Invoices::TYPE_SENDERID,
                         'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                         'transaction_id' => $senderid->uid,
@@ -11284,7 +11605,7 @@ POSTXML;
 
                     if ($invoice) {
                         $current                   = Carbon::now();
-                        $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                        $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                         $senderid->status          = 'active';
                         $senderid->payment_claimed = true;
                         $senderid->save();
@@ -11352,11 +11673,27 @@ POSTXML;
 
                     $number = PhoneNumbers::findByUid($post_data);
 
+                    $user         = User::find($number->user_id);
+                    $price        = $number->price;
+                    $taxAmount    = 0;
+                    $total_amount = $price;
+                    $country      = Country::where('name', $user->customer->country)->first();
+
+                    if ($country) {
+                        $taxRate = AppConfig::getTaxByCountry($country);
+                        if ($taxRate > 0) {
+                            $taxAmount    = ($price * $taxRate) / 100;
+                            $total_amount = $price + $taxAmount;
+                        }
+                    }
+
                     $invoice = Invoices::create([
                         'user_id'        => auth()->user()->id,
                         'currency_id'    => $number->currency_id,
                         'payment_method' => $paymentMethod->id,
-                        'amount'         => $number->price,
+                        'amount'         => $price,
+                        'tax'            => $taxAmount,
+                        'total_amount'   => $total_amount,
                         'type'           => Invoices::TYPE_NUMBERS,
                         'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                         'transaction_id' => uniqid(),
@@ -11366,7 +11703,7 @@ POSTXML;
                     if ($invoice) {
                         $current               = Carbon::now();
                         $number->user_id       = auth()->user()->id;
-                        $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                        $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                         $number->status        = 'assigned';
                         $number->save();
 
@@ -11390,11 +11727,27 @@ POSTXML;
 
                     $keyword = Keywords::findByUid($post_data);
 
+                    $user         = User::find($keyword->user_id);
+                    $price        = $keyword->price;
+                    $taxAmount    = 0;
+                    $total_amount = $price;
+                    $country      = Country::where('name', $user->customer->country)->first();
+
+                    if ($country) {
+                        $taxRate = AppConfig::getTaxByCountry($country);
+                        if ($taxRate > 0) {
+                            $taxAmount    = ($price * $taxRate) / 100;
+                            $total_amount = $price + $taxAmount;
+                        }
+                    }
+
                     $invoice = Invoices::create([
                         'user_id'        => auth()->user()->id,
                         'currency_id'    => $keyword->currency_id,
                         'payment_method' => $paymentMethod->id,
-                        'amount'         => $keyword->price,
+                        'amount'         => $price,
+                        'tax'            => $taxAmount,
+                        'total_amount'   => $total_amount,
                         'type'           => Invoices::TYPE_KEYWORD,
                         'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                         'transaction_id' => uniqid(),
@@ -11404,7 +11757,7 @@ POSTXML;
                     if ($invoice) {
                         $current                = Carbon::now();
                         $keyword->user_id       = auth()->user()->id;
-                        $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                        $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                         $keyword->status        = 'assigned';
                         $keyword->save();
 
@@ -11479,7 +11832,8 @@ POSTXML;
     |
     */
 
-        public function fedaPayCallback(Request $request)
+        public
+        function fedaPayCallback(Request $request)
         {
             $paymentMethod = PaymentMethods::where('status', true)->where('type', PaymentMethods::TYPE_FEDAPAY)->first();
 
@@ -11496,11 +11850,27 @@ POSTXML;
 
                     if ($transactionStatus == 'approved') {
 
+                        $user         = User::find($senderid->user_id);
+                        $price        = $senderid->price;
+                        $taxAmount    = 0;
+                        $total_amount = $price;
+                        $country      = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount    = ($price * $taxRate) / 100;
+                                $total_amount = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => $senderid->user_id,
                             'currency_id'    => $senderid->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $senderid->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_SENDERID,
                             'description'    => __('locale.sender_id.payment_for_sender_id') . ' ' . $senderid->sender_id,
                             'transaction_id' => $transactionId,
@@ -11509,7 +11879,7 @@ POSTXML;
 
                         if ($invoice) {
                             $current                   = Carbon::now();
-                            $senderid->validity_date   = $current->add($senderid->frequency_unit, $senderid->frequency_amount);
+                            $senderid->validity_date   = $current->add($senderid->frequency_unit, (int) $senderid->frequency_amount);
                             $senderid->status          = 'active';
                             $senderid->payment_claimed = true;
                             $senderid->save();
@@ -11586,11 +11956,27 @@ POSTXML;
                     $number = PhoneNumbers::findByUid($post_data);
 
                     if ($transactionStatus == 'approved') {
+                        $user         = User::find($number->user_id);
+                        $price        = $number->price;
+                        $taxAmount    = 0;
+                        $total_amount = $price;
+                        $country      = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount    = ($price * $taxRate) / 100;
+                                $total_amount = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => $number->user_id,
                             'currency_id'    => $number->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $number->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_NUMBERS,
                             'description'    => __('locale.phone_numbers.payment_for_number') . ' ' . $number->number,
                             'transaction_id' => $transactionId,
@@ -11600,7 +11986,7 @@ POSTXML;
                         if ($invoice) {
                             $current               = Carbon::now();
                             $number->user_id       = auth()->user()->id;
-                            $number->validity_date = $current->add($number->frequency_unit, $number->frequency_amount);
+                            $number->validity_date = $current->add($number->frequency_unit, (int) $number->frequency_amount);
                             $number->status        = 'assigned';
                             $number->save();
 
@@ -11630,11 +12016,28 @@ POSTXML;
                     $keyword = Keywords::findByUid($post_data);
 
                     if ($transactionStatus == 'approved') {
+
+                        $user         = User::find($keyword->user_id);
+                        $price        = $keyword->price;
+                        $taxAmount    = 0;
+                        $total_amount = $price;
+                        $country      = Country::where('name', $user->customer->country)->first();
+
+                        if ($country) {
+                            $taxRate = AppConfig::getTaxByCountry($country);
+                            if ($taxRate > 0) {
+                                $taxAmount    = ($price * $taxRate) / 100;
+                                $total_amount = $price + $taxAmount;
+                            }
+                        }
+
                         $invoice = Invoices::create([
                             'user_id'        => $keyword->user_id,
                             'currency_id'    => $keyword->currency_id,
                             'payment_method' => $paymentMethod->id,
-                            'amount'         => $keyword->price,
+                            'amount'         => $price,
+                            'tax'            => $taxAmount,
+                            'total_amount'   => $total_amount,
                             'type'           => Invoices::TYPE_KEYWORD,
                             'description'    => __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name,
                             'transaction_id' => $transactionId,
@@ -11644,7 +12047,7 @@ POSTXML;
                         if ($invoice) {
                             $current                = Carbon::now();
                             $keyword->user_id       = auth()->user()->id;
-                            $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                            $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
                             $keyword->status        = 'assigned';
                             $keyword->save();
 
@@ -11711,25 +12114,42 @@ POSTXML;
 
         }
 
-        public function updateSubscriptionData($plan, $paymentMethod, $transactionId)
+        public
+        function updateSubscriptionData($plan, $paymentMethod, $transactionId)
         {
 
             $user = User::find(auth()->user()->id);
-
             if ( ! $user) {
                 return false;
+            }
+
+            $price        = $plan->price;
+            $taxAmount    = 0;
+            $total_amount = $price;
+
+            $country = Country::where('name', $user->customer->country)->first();
+
+            if ($country) {
+                $taxRate = AppConfig::getTaxByCountry($country);
+                if ($taxRate > 0) {
+                    $taxAmount    = ($price * $taxRate) / 100;
+                    $total_amount = $price + $taxAmount;
+                }
             }
 
             $invoice = Invoices::create([
                 'user_id'        => $user->id,
                 'currency_id'    => $plan->currency_id,
                 'payment_method' => $paymentMethod->id,
-                'amount'         => $plan->price,
+                'amount'         => $price,
+                'tax'            => $taxAmount,
+                'total_amount'   => $total_amount,
                 'type'           => Invoices::TYPE_SUBSCRIPTION,
                 'description'    => __('locale.subscription.payment_for_plan') . ' ' . $plan->name,
                 'transaction_id' => $transactionId,
                 'status'         => Invoices::STATUS_PAID,
             ]);
+
 
             if ($invoice) {
 
@@ -11740,18 +12160,19 @@ POSTXML;
                         'send_warning' => false,
                     ]);
                     $subscription->options = json_encode($output);
+                    $subscription->plan_id = $plan->getBillableId();
                     $currentPeriodEndsAt   = $subscription->getPeriodEndsAt($subscription->current_period_ends_at);
 
                 } else {
                     $subscription           = new Subscription();
                     $subscription->user_id  = $user->id;
                     $subscription->start_at = Carbon::now();
+                    $subscription->plan_id  = $plan->getBillableId();
                     $currentPeriodEndsAt    = $subscription->getPeriodEndsAt(Carbon::now());
                 }
 
                 $subscription->current_period_ends_at = $currentPeriodEndsAt;
                 $subscription->status                 = Subscription::STATUS_ACTIVE;
-                $subscription->plan_id                = $plan->getBillableId();
                 $subscription->end_period_last_days   = '10';
                 $subscription->end_at                 = null;
                 $subscription->end_by                 = null;
@@ -11803,5 +12224,373 @@ POSTXML;
             return false;
         }
 
+
+        public
+        function coinpaymentsIpn(Request $request)
+        {
+
+            logger($request->all());
+
+            return response()->json(['status' => 'success']);
+        }
+
+
+        private function createInvoice($user, $paymentMethod, $subTotal, $total_amount, $tax_amount, $description, $transactionId, $currency_id = null, $type = null)
+        {
+
+            $currency_id = $currency_id ?? $user->customer->subscription->plan->currency_id;
+            $type        = $type ?? Invoices::TYPE_SUBSCRIPTION;
+
+            return Invoices::create([
+                'user_id'        => $user->id,
+                'currency_id'    => $currency_id,
+                'payment_method' => $paymentMethod->id,
+                'amount'         => $subTotal,
+                'total_amount'   => $total_amount,
+                'tax'            => $tax_amount,
+                'type'           => $type,
+                'description'    => $description,
+                'transaction_id' => $transactionId,
+                'status'         => Invoices::STATUS_PAID,
+            ]);
+
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Working with Nowpayments.io
+        |--------------------------------------------------------------------------
+        |
+        |
+        |
+        */
+
+        private function handleTopUp(Request $request, $paymentMethod, $paymentId, array $paymentData)
+        {
+            $user        = Auth::user();
+            $smsUnit     = $request->get('sms_unit');
+            $price       = $request->get('post_data');
+            $totalAmount = $paymentData['price_amount'];
+            $taxAmount   = $totalAmount - $price;
+            $description = 'Add ' . $smsUnit . ' SMS units';
+
+            $invoice = $this->createInvoice($user, $paymentMethod, $price, $totalAmount, $taxAmount, $description, $paymentId);
+
+            if ( ! $invoice) {
+                return $this->redirectWithError('user.home', __('locale.exceptions.something_went_wrong'));
+            }
+
+            if ($user->sms_unit != '-1') {
+                $user->increment('sms_unit', $smsUnit);
+            }
+
+            $user->customer->activeSubscription()->addTransaction(SubscriptionTransaction::TYPE_SUBSCRIBE, [
+                'status' => SubscriptionTransaction::STATUS_SUCCESS,
+                'title'  => $description,
+                'amount' => $smsUnit . ' SMS units',
+            ]);
+
+            if ($user->customer->getNotifications()['subscription'] === 'yes') {
+                $user->notify(new TopupNotification($smsUnit, $invoice->uid));
+            }
+
+            return $this->redirectWithSuccess('user.home', __('locale.payment_gateways.payment_successfully_made'));
+        }
+
+        private function handleSenderId($uid, $paymentMethod, $paymentId)
+        {
+            $senderId    = Senderid::findByUid($uid);
+            $user        = User::find($senderId->user_id);
+            $price       = $senderId->price;
+            $totalAmount = $price;
+            $taxAmount   = 0;
+            $country     = Country::where('name', $user->customer->country)->first();
+
+            if ($country && ($taxRate = AppConfig::getTaxByCountry($country)) > 0) {
+                $taxAmount   = ($price * $taxRate) / 100;
+                $totalAmount += $taxAmount;
+            }
+
+            $description = __('locale.sender_id.payment_for_sender_id') . ' ' . $senderId->sender_id;
+
+            $invoice = $this->createInvoice($user, $paymentMethod, $price, $totalAmount, $taxAmount, $description, $paymentId, $senderId->currency_id, Invoices::TYPE_SENDERID);
+
+            if ( ! $invoice) {
+                return $this->redirectWithError('customer.senderid.pay', $senderId->uid);
+            }
+
+            $senderId->update([
+                'validity_date'   => now()->add($senderId->frequency_unit, $senderId->frequency_amount),
+                'status'          => 'active',
+                'payment_claimed' => true,
+            ]);
+
+            $this->createNotification('senderid', $senderId->sender_id, $user->displayName());
+
+            return $this->redirectWithSuccess('customer.senderid.index', __('locale.payment_gateways.payment_successfully_made'));
+        }
+
+        private function handleNumber($uid, $paymentMethod, $paymentId)
+        {
+            $number      = PhoneNumbers::findByUid($uid);
+            $user        = User::find($number->user_id);
+            $price       = $number->price;
+            $totalAmount = $price;
+            $taxAmount   = 0;
+            $country     = Country::where('name', $user->customer->country)->first();
+
+            if ($country && ($taxRate = AppConfig::getTaxByCountry($country)) > 0) {
+                $taxAmount   = ($price * $taxRate) / 100;
+                $totalAmount += $taxAmount;
+            }
+
+            $description = __('locale.phone_numbers.payment_for_number') . ' ' . $number->number;
+
+            $invoice = $this->createInvoice($user, $paymentMethod, $price, $totalAmount, $taxAmount, $description, $paymentId, $number->currency_id, Invoices::TYPE_NUMBERS);
+
+            if ( ! $invoice) {
+                return $this->redirectWithError('customer.numbers.pay', $number->uid);
+            }
+
+            $number->update([
+                'user_id'       => auth()->id(),
+                'validity_date' => now()->add($number->frequency_unit, $number->frequency_amount),
+                'status'        => 'assigned',
+            ]);
+
+            $this->createNotification('number', $number->number, auth()->user()->displayName());
+
+            return $this->redirectWithSuccess('customer.numbers.index', __('locale.payment_gateways.payment_successfully_made'));
+        }
+
+        private function handleKeyword($uid, $paymentMethod, $paymentId)
+        {
+            $keyword     = Keywords::findByUid($uid);
+            $user        = User::find($keyword->user_id);
+            $price       = $keyword->price;
+            $totalAmount = $price;
+            $taxAmount   = 0;
+            $country     = Country::where('name', $user->customer->country)->first();
+
+            if ($country && ($taxRate = AppConfig::getTaxByCountry($country)) > 0) {
+                $taxAmount   = ($price * $taxRate) / 100;
+                $totalAmount += $taxAmount;
+            }
+
+            $description = __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name;
+
+            $invoice = $this->createInvoice($user, $paymentMethod, $price, $totalAmount, $taxAmount, $description, $paymentId, $keyword->currency_id, Invoices::TYPE_KEYWORD);
+
+            if ( ! $invoice) {
+                return $this->redirectWithError('customer.keywords.pay', $keyword->uid);
+            }
+
+            $keyword->update([
+                'user_id'       => auth()->id(),
+                'validity_date' => now()->add($keyword->frequency_unit, $keyword->frequency_amount),
+                'status'        => 'assigned',
+            ]);
+
+            $this->createNotification('keyword', $keyword->keyword_name, auth()->user()->displayName());
+
+            if (Helper::app_config('keyword_notification_email')) {
+                User::find(1)?->notify(new KeywordPurchase(route('admin.keywords.show', $keyword->uid)));
+            }
+
+            if (auth()->user()?->customer->getNotifications()['keyword'] === 'yes') {
+                auth()->user()->notify(new KeywordPurchase(route('customer.keywords.show', $keyword->uid)));
+            }
+
+            return $this->redirectWithSuccess('customer.keywords.index', __('locale.payment_gateways.payment_successfully_made'));
+        }
+
+        private function handleSubscription($uid, $paymentMethod, $paymentId)
+        {
+            $plan = Plan::findByUid($uid);
+
+            if ($this->updateSubscriptionData($plan, $paymentMethod, $paymentId)) {
+                return $this->redirectWithSuccess('customer.subscriptions.index', __('locale.payment_gateways.payment_successfully_made'));
+            }
+
+            return $this->redirectWithError('customer.subscriptions.purchase', $plan->uid);
+        }
+
+
+        /**
+         * Get active payment method for NOWPayments
+         * @throws Exception
+         */
+        protected function getPaymentMethod()
+        {
+            $paymentMethod = PaymentMethods::where('status', true)
+                ->where('type', PaymentMethods::TYPE_NOWPAYMENTS)
+                ->first();
+
+            if ( ! $paymentMethod) {
+                throw new Exception(__('locale.payment_gateways.not_found'));
+            }
+
+            return $paymentMethod;
+        }
+
+        /**
+         * Get payment status from NowPayments API
+         * @throws Exception
+         */
+        protected function getPaymentStatus($paymentId, $apiKey)
+        {
+            $nowPayments = new NowPaymentsAPI($apiKey);
+            $paymentData = json_decode($nowPayments->getPaymentStatus($paymentId), true);
+
+            if (empty($paymentData) || ! isset($paymentData['payment_status'])) {
+                throw new Exception(__('locale.exceptions.something_went_wrong'));
+            }
+
+            return $paymentData;
+        }
+
+
+        /**
+         * @throws Exception
+         */
+        public function nowpaymentsIpn(Request $request)
+        {
+            try {
+                // Retrieve payment method and payment status
+                $paymentMethod = $this->getPaymentMethod();
+                $paymentId     = $request->get('payment_id');
+                $credentials   = json_decode($paymentMethod->options);
+                $paymentData   = $this->getPaymentStatus($paymentId, $credentials->api_key);
+
+                // Check if the payment is already completed
+                $invoice = Invoices::where('transaction_id', $paymentId)
+                    ->where('status', Invoices::STATUS_PAID)
+                    ->first();
+
+                if ($invoice) {
+                    return $this->redirectWithError('user.home', 'Payment has already been made');
+                }
+
+                // Handle payment status
+                if ($paymentData['payment_status'] !== 'finished') {
+                    return $this->redirectWithInfo($this->getPaymentStatusDescription($paymentData['payment_status']));
+                }
+
+                // Handle payment type (assuming 'top_up' is default for IPN)
+                return $this->handlePaymentType('top_up', $request, $paymentMethod, $paymentId, $paymentData);
+
+            } catch (Exception $e) {
+                return $this->redirectWithError('user.home', $e->getMessage());
+            }
+        }
+
+        /**
+         * @throws Exception
+         */
+        public function nowpaymentsPayment($type, Request $request)
+        {
+            try {
+                // Retrieve payment method and payment status
+                $paymentMethod = $this->getPaymentMethod();
+                $paymentId     = $request->get('payment_id');
+                $credentials   = json_decode($paymentMethod->options);
+                $paymentData   = $this->getPaymentStatus($paymentId, $credentials->api_key);
+
+                // Handle payment status
+                if ($paymentData['payment_status'] !== 'finished') {
+                    return $this->redirectWithInfo($this->getPaymentStatusDescription($paymentData['payment_status']));
+                }
+
+                // Handle the payment based on type
+                return $this->handlePaymentType($type, $request, $paymentMethod, $paymentId, $paymentData);
+
+            } catch (Exception $e) {
+                return $this->redirectWithError('user.home', $e->getMessage());
+            }
+        }
+
+        /**
+         * Handle different payment types
+         */
+        private function handlePaymentType($type, Request $request, $paymentMethod, $paymentId, $paymentData)
+        {
+            $postData = $request->get('post_data');
+
+            return match ($type) {
+                'top_up' => $this->handleTopUp($request, $paymentMethod, $paymentId, $paymentData),
+                'sender_id' => $this->handleSenderId($postData, $paymentMethod, $paymentId),
+                'number' => $this->handleNumber($postData, $paymentMethod, $paymentId),
+                'keyword' => $this->handleKeyword($postData, $paymentMethod, $paymentId),
+                'subscription' => $this->handleSubscription($postData, $paymentMethod, $paymentId),
+                default => $this->redirectWithError('user.home', __('locale.exceptions.something_went_wrong')),
+            };
+        }
+
+        /**
+         * Get readable payment status description
+         */
+        private function getPaymentStatusDescription(string $status): string
+        {
+            return match (trim($status)) {
+                'waiting' => 'Waiting - Waiting for the customer to send the payment. This is the initial status of each payment.',
+                'confirming' => 'Confirming - The transaction is being processed on the blockchain.',
+                'confirmed' => 'Confirmed - The transaction is confirmed by the blockchain.',
+                'sending' => 'Sending - Funds are being sent to your personal wallet.',
+                'partially_paid' => 'Partially Paid - Customer sent less than required. Funds received.',
+                'failed' => 'Failed - The payment failed due to an error.',
+                'refunded' => 'Refunded - The funds were refunded back to the customer.',
+                'expired' => 'Expired - Customer didn\'t send funds within 7 days; payment expired.',
+                'finished' => 'Finished - The payment was successful. Now click on "Claim Payment".',
+                default => 'Unknown payment status.',
+            };
+        }
+
+        /**
+         * Redirect helpers
+         */
+        private function redirectWithError($route, $message)
+        {
+            return redirect()->route($route)->with([
+                'status'  => 'error',
+                'message' => $message,
+            ]);
+        }
+
+        private function redirectWithInfo($message)
+        {
+            return redirect()->route('user.home')->with([
+                'status'  => 'info',
+                'message' => $message,
+            ]);
+        }
+
+        private function redirectWithSuccess($route, $message)
+        {
+            return redirect()->route($route)->with([
+                'status'  => 'success',
+                'message' => $message,
+            ]);
+        }
+
+
+        /**
+         * @throws Exception
+         */
+        public function checkNowpaymentsStatus(Request $request)
+        {
+
+            if ($request->has('payment_id')) {
+
+                $paymentMethod = $this->getPaymentMethod();
+                $paymentId     = $request->get('payment_id');
+                $credentials   = json_decode($paymentMethod->options);
+                $paymentData   = $this->getPaymentStatus($paymentId, $credentials->api_key);
+
+                return response()->json(['status' => 'success', 'message' => $this->getPaymentStatusDescription($paymentData['payment_status'])]);
+            }
+
+            return response()->json(['status' => 'error', 'message' => 'Payment ID not found']);
+        }
 
     }

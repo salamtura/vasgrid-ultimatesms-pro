@@ -108,7 +108,7 @@
          */
         public function getValueByTag(string $tag)
         {
-            $fv = ContactsCustomField::leftJoin('contact_group_fields as fields', 'fields.id', '=', 'contacts_custom_fields.field_id')
+            $fv = ContactsCustomField::leftJoin('contact_group_fields as fields', 'fields.id', '=', 'contacts_custom_field.field_id')
                 ->where('contact_id', '=', $this->id)->where('fields.tag', '=', $tag)->first();
             if ($fv) {
                 return $fv->value;
@@ -288,5 +288,11 @@
         {
             return $this->hasMany(ContactGroupFields::class, 'contact_group_id', 'group_id')->select('id', 'contact_group_id', 'tag');
         }
+
+        public function chatBoxes()
+        {
+            return $this->hasMany(ChatBox::class, 'to', 'phone');
+        }
+
 
     }

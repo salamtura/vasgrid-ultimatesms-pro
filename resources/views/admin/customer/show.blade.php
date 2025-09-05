@@ -27,7 +27,9 @@
                 <ul class="nav nav-pills mb-2" role="tablist">
                     <!-- Account -->
                     <li class="nav-item">
-                        <a class="nav-link @if (old('tab') == 'account' || old('tab') == null) active @endif" id="account-tab" data-bs-toggle="tab" href="#account" aria-controls="account" role="tab" aria-selected="true">
+                        <a class="nav-link @if (old('tab') == 'account' || old('tab') == null) active @endif"
+                           id="account-tab" data-bs-toggle="tab" href="#account" aria-controls="account" role="tab"
+                           aria-selected="true">
                             <i data-feather="user" class="font-medium-3 me-50"></i>
                             <span class="fw-bold">{{__('locale.labels.account')}}</span>
                         </a>
@@ -35,7 +37,9 @@
 
                     <!-- information -->
                     <li class="nav-item">
-                        <a class="nav-link {{ old('tab') == 'information' ? 'active':null }}" id="information-tab" data-bs-toggle="tab" href="#information" aria-controls="information" role="tab" aria-selected="false">
+                        <a class="nav-link {{ old('tab') == 'information' ? 'active':null }}" id="information-tab"
+                           data-bs-toggle="tab" href="#information" aria-controls="information" role="tab"
+                           aria-selected="false">
                             <i data-feather="info" class="font-medium-3 me-50"></i>
                             <span class="fw-bold">{{ __('locale.labels.information') }}</span>
                         </a>
@@ -44,7 +48,9 @@
 
                     <!-- permissions -->
                     <li class="nav-item">
-                        <a class="nav-link {{ old('tab') == 'permission' ? 'active':null }}" id="permission-tab" data-bs-toggle="tab" href="#permission" aria-controls="permission" role="tab" aria-selected="false">
+                        <a class="nav-link {{ old('tab') == 'permission' ? 'active':null }}" id="permission-tab"
+                           data-bs-toggle="tab" href="#permission" aria-controls="permission" role="tab"
+                           aria-selected="false">
                             <i data-feather="lock" class="font-medium-3 me-50"></i>
                             <span class="fw-bold">{{ __('locale.labels.permissions') }}</span>
                         </a>
@@ -53,22 +59,19 @@
 
                     <!-- subscriptions -->
                     <li class="nav-item">
-                        <a class="nav-link {{ old('tab') == 'usms_subscription' ? 'active':null }}" id="usms_subscription-tab" data-bs-toggle="tab" href="#usms_subscription" aria-controls="usms_subscription" role="tab" aria-selected="false">
+                        <a class="nav-link {{ old('tab') == 'usms_subscription' ? 'active':null }}"
+                           id="usms_subscription-tab" data-bs-toggle="tab" href="#usms_subscription"
+                           aria-controls="usms_subscription" role="tab" aria-selected="false">
                             <i data-feather="bookmark" class="font-medium-3 me-50"></i>
                             <span class="fw-bold">{{ __('locale.menu.Subscriptions') }}</span>
                         </a>
                     </li>
-                    {{--
-                                        <li class="nav-item">
-                                            <a class="nav-link" id="notifications-tab" data-bs-toggle="tab" href="#notifications" aria-controls="notifications" role="tab" aria-selected="false">
-                                                <i data-feather="bell" class="font-medium-3 me-50"></i>
-                                                <span class="fw-bold">{{ __('locale.labels.notifications') }}</span>
-                                            </a>
-                                        </li>--}}
 
                     <!-- pricing -->
                     <li class="nav-item">
-                        <a class="nav-link {{ old('tab') == 'usms_pricing' ? 'active':null }}" id="usms_pricing-tab" data-bs-toggle="tab" href="#usms_pricing" aria-controls="usms_pricing" role="tab" aria-selected="false">
+                        <a class="nav-link {{ old('tab') == 'usms_pricing' ? 'active':null }}" id="usms_pricing-tab"
+                           data-bs-toggle="tab" href="#usms_pricing" aria-controls="usms_pricing" role="tab"
+                           aria-selected="false">
                             <i data-feather="tag" class="font-medium-3 me-50"></i>
                             <span class="fw-bold">{{ __('locale.plans.pricing') }}</span>
                         </a>
@@ -77,37 +80,80 @@
                     <!-- Version 3.8 -->
                     <!-- sending server -->
                     <li class="nav-item">
-                        <a class="nav-link {{ old('tab') == 'usms_sending_server' ? 'active':null }}" id="usms_sending_server-tab" data-bs-toggle="tab" href="#usms_sending_server" aria-controls="usms_sending_server" role="tab" aria-selected="false">
+                        <a class="nav-link {{ old('tab') == 'usms_sending_server' ? 'active':null }}"
+                           id="usms_sending_server-tab" data-bs-toggle="tab" href="#usms_sending_server"
+                           aria-controls="usms_sending_server" role="tab" aria-selected="false">
                             <i data-feather="send" class="font-medium-3 me-50"></i>
                             <span class="fw-bold">{{ __('locale.menu.Sending Servers') }}</span>
                         </a>
                     </li>
+
+
+                    {{--Webhook URL For Inbound--}}
+                    <li class="nav-item">
+                        <a class="nav-link {{ old('tab') == 'usms_webhook_url' ? 'active':null }}"
+                           id="usms_webhook_url-tab" data-bs-toggle="tab" href="#usms_webhook_url"
+                           aria-controls="usms_webhook_url" role="tab" aria-selected="false">
+                            <i data-feather="link" class="font-medium-3 me-50"></i>
+                            <span class="fw-bold">{{ __('locale.developers.webhook_url') }}</span>
+                        </a>
+                    </li>
+
+
+                    @if(config('app.trai_dlt') == 1
+                        && isset($customer->customer)
+                        && $customer->customer->activeSubscription()?->plan?->is_dlt)
+                        {{--Entity ID--}}
+                        <li class="nav-item">
+                            <a class="nav-link {{ old('tab') == 'usms_dlt_entity_id' ? 'active':null }}"
+                               id="usms_dlt_entity_id-tab" data-bs-toggle="tab" href="#usms_dlt_entity_id"
+                               aria-controls="usms_dlt_entity_id" role="tab" aria-selected="false">
+                                <i data-feather="key" class="font-medium-3 me-50"></i>
+                                <span class="fw-bold">{{ __('locale.labels.dlt') }} {{ __('locale.labels.entity_id') }}</span>
+                            </a>
+                        </li>
+
+                        {{--Telemarketer ID--}}
+                        <li class="nav-item">
+                            <a class="nav-link {{ old('tab') == 'usms_telemarketer_id' ? 'active':null }}"
+                               id="usms_telemarketer_id-tab" data-bs-toggle="tab" href="#usms_telemarketer_id"
+                               aria-controls="usms_telemarketer_id" role="tab" aria-selected="false">
+                                <i data-feather="headphones" class="font-medium-3 me-50"></i>
+                                <span class="fw-bold">{{ __('locale.labels.dlt') }} {{ __('locale.labels.telemarketer_id') }}</span>
+                            </a>
+                        </li>
+                    @endif
+
 
                 </ul>
 
 
                 <div class="tab-content">
 
-                    <div class="tab-pane  @if (old('tab') == 'account' || old('tab') == null) active @endif" id="account" aria-labelledby="account-tab" role="tabpanel">
+                    <div class="tab-pane  @if (old('tab') == 'account' || old('tab') == null) active @endif"
+                         id="account" aria-labelledby="account-tab" role="tabpanel">
                         <!-- users edit account form start -->
                         @include('admin.customer._account')
                         <!-- users edit account form ends -->
 
                     </div>
 
-                    <div class="tab-pane {{ old('tab') == 'information' ? 'active':null }}" id="information" aria-labelledby="information-tab" role="tabpanel">
+                    <div class="tab-pane {{ old('tab') == 'information' ? 'active':null }}" id="information"
+                         aria-labelledby="information-tab" role="tabpanel">
                         <!-- users edit Info form start -->
                         @include('admin.customer._information')
                         <!-- users edit Info form ends -->
                     </div>
 
-                    <div class="tab-pane {{ old('tab') == 'permission' ? 'active':null }}" id="permission" aria-labelledby="permission-tab" role="tabpanel">
+                    <div class="tab-pane {{ old('tab') == 'permission' ? 'active':null }}" id="permission"
+                         aria-labelledby="permission-tab" role="tabpanel">
                         <!-- user permission form start -->
                         @include('admin.customer._permissions')
                         <!-- user permission form end -->
                     </div>
 
-                    <div class="tab-pane {{ old('tab') == 'usms_subscription' ? 'active':null }}" id="usms_subscription" aria-labelledby="usms_subscription-tab" role="tabpanel">
+                    <div class="tab-pane {{ old('tab') == 'usms_subscription' ? 'active':null }}" id="usms_subscription"
+                         aria-labelledby="usms_subscription-tab" role="tabpanel">
                         @include('admin.customer._subscription')
                     </div>
                     {{--
@@ -115,7 +161,8 @@
                                             @include('admin.customer._notifications')
                                         </div>--}}
 
-                    <div class="tab-pane {{ old('tab') == 'usms_pricing' ? 'active':null }}" id="usms_pricing" aria-labelledby="usms_pricing-tab" role="tabpanel">
+                    <div class="tab-pane {{ old('tab') == 'usms_pricing' ? 'active':null }}" id="usms_pricing"
+                         aria-labelledby="usms_pricing-tab" role="tabpanel">
                         @if(isset($customer->customer->subscription) && $customer->customer->activeSubscription() !== null)
                             @include('admin.customer._pricing')
                         @else
@@ -127,7 +174,8 @@
                                     <div class="col-12">
                                         <h5 class="text-center text-info">{!! __('locale.subscription.no_active_subscription')  !!}</h5>
                                         <div class="row justify-content-center mt-2">
-                                            <a href="{{ route('admin.subscriptions.create', ['customer_id' => $customer->id]) }}" class="btn btn-primary">{{ __('locale.buttons.new_subscription') }}</a>
+                                            <a href="{{ route('admin.subscriptions.create', ['customer_id' => $customer->id]) }}"
+                                               class="btn btn-primary">{{ __('locale.buttons.new_subscription') }}</a>
                                         </div>
                                     </div>
                                 </div>
@@ -137,7 +185,8 @@
 
                     {{--Version 3.8--}}
                     {{--Sending server--}}
-                    <div class="tab-pane {{ old('tab') == 'usms_sending_server' ? 'active':null }}" id="usms_sending_server" aria-labelledby="usms_sending_server-tab" role="tabpanel">
+                    <div class="tab-pane {{ old('tab') == 'usms_sending_server' ? 'active':null }}"
+                         id="usms_sending_server" aria-labelledby="usms_sending_server-tab" role="tabpanel">
                         @if(isset($customer->customer->subscription) && $customer->customer->activeSubscription() !== null)
                             @include('admin.customer._sending_server')
                         @else
@@ -149,13 +198,41 @@
                                     <div class="col-12">
                                         <h5 class="text-center text-info">{!! __('locale.subscription.no_active_subscription')  !!}</h5>
                                         <div class="row justify-content-center mt-2">
-                                            <a href="{{ route('admin.subscriptions.create', ['customer_id' => $customer->id]) }}" class="btn btn-primary">{{ __('locale.buttons.new_subscription') }}</a>
+                                            <a href="{{ route('admin.subscriptions.create', ['customer_id' => $customer->id]) }}"
+                                               class="btn btn-primary">{{ __('locale.buttons.new_subscription') }}</a>
                                         </div>
                                     </div>
                                 </div>
                             </div>
                         @endif
                     </div>
+
+                    <div class="tab-pane {{ old('tab') == 'usms_webhook_url' ? 'active':null }}"
+                         id="usms_webhook_url" aria-labelledby="usms_webhook_url-tab" role="tabpanel">
+                        @include('admin.customer._webhook')
+                    </div>
+
+                    @php
+                        $subscription = $customer->customer->activeSubscription() ?? null;
+                        $plan = $subscription ? $subscription->plan ?? null : null;
+                    @endphp
+
+                    @if(config('app.trai_dlt') == 1
+                        && isset($customer->customer)
+                        && $customer->customer->activeSubscription()?->plan?->is_dlt)
+
+                        {{--Dlt Entity ID--}}
+                        <div class="tab-pane {{ old('tab') == 'usms_dlt_entity_id' ? 'active':null }}"
+                             id="usms_dlt_entity_id" aria-labelledby="usms_dlt_entity_id-tab" role="tabpanel">
+                            @include('admin.customer._dlt_entity_id')
+                        </div>
+
+                        {{--Telemarketer ID--}}
+                        <div class="tab-pane {{ old('tab') == 'usms_telemarketer_id' ? 'active':null }}"
+                             id="usms_telemarketer_id" aria-labelledby="usms_telemarketer_id-tab" role="tabpanel">
+                            @include('admin.customer._dlt_telemarketer_id')
+                        </div>
+                    @endif
 
                 </div>
             </div>
@@ -185,6 +262,50 @@
 
         $(document).ready(function () {
             "use strict"
+
+            {{--let userText = $("#copy-to-webhook-input");--}}
+            {{--let btnCopy = $("#btn-webhook-url-copy");--}}
+
+            {{--// copy text on click--}}
+            {{--btnCopy.on("click", function () {--}}
+
+            {{--    let webHookUrlText;--}}
+            {{--    webHookUrlText = userText.html();--}}
+            {{--    copyToWebHookURL(webHookUrlText);--}}
+
+            {{--});--}}
+
+
+            {{--function copyToWebHookURL(text) {--}}
+
+            {{--    let textArea = document.createElement("textarea");--}}
+            {{--    textArea.value = text;--}}
+            {{--    document.body.appendChild(textArea);--}}
+            {{--    textArea.select();--}}
+
+            {{--    try {--}}
+            {{--        let successful = document.execCommand('copy');--}}
+            {{--        let msg = successful ? 'Copied' : 'Failed to copy';--}}
+
+            {{--        toastr['success'](msg, '{{__('locale.labels.success')}}!!', {--}}
+            {{--            closeButton: true,--}}
+            {{--            positionClass: 'toast-top-right',--}}
+            {{--            progressBar: true,--}}
+            {{--            newestOnTop: true,--}}
+            {{--            rtl: isRtl--}}
+            {{--        });--}}
+            {{--    } catch (err) {--}}
+            {{--        toastr['info']('Oops, unable to copy ' + err, '{{ __('locale.labels.warning') }}!', {--}}
+            {{--            closeButton: true,--}}
+            {{--            positionClass: 'toast-top-right',--}}
+            {{--            progressBar: true,--}}
+            {{--            newestOnTop: true,--}}
+            {{--            rtl: isRtl--}}
+            {{--        });--}}
+            {{--    }--}}
+            {{--    document.body.removeChild(textArea);--}}
+            {{--}--}}
+
 
             $('#usms_pricing-tab').on('click', function () {
                 $($.fn.dataTable.tables(true)).DataTable()
@@ -554,6 +675,42 @@
                     }
                 })
             });
+
+
+            // copy text on click
+            $(".copy-to-clipboard").on('click', function (e) {
+                e.preventDefault()
+                copyToClipboard($(this).data('text'));
+            })
+
+            function copyToClipboard(text) {
+
+                try {
+
+                    let $tempInput = $("<input>");
+                    $("body").append($tempInput);
+                    $tempInput.val(text).select();
+                    let successful = document.execCommand("copy");
+                    $tempInput.remove();
+                    let msg = successful ? 'Copied' : 'Failed to copy';
+
+                    toastr['success'](msg, '{{__('locale.labels.success')}}!!', {
+                        closeButton: true,
+                        positionClass: 'toast-top-right',
+                        progressBar: true,
+                        newestOnTop: true,
+                        rtl: isRtl
+                    });
+                } catch (err) {
+                    toastr['info']('Oops, unable to copy ' + err, '{{ __('locale.labels.warning') }}!', {
+                        closeButton: true,
+                        positionClass: 'toast-top-right',
+                        progressBar: true,
+                        newestOnTop: true,
+                        rtl: isRtl
+                    });
+                }
+            }
 
 
         });

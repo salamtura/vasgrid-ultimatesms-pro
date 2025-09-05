@@ -14,16 +14,16 @@
     <link rel="stylesheet" href="{{ asset(mix('css/base/plugins/forms/pickers/form-flat-pickr.css')) }}">
 
     <style>
-        .customized_select2 .select2-selection--multiple {
+        .customized_select2 .select2-selection--multiple,
+        .customized_select2 .select2-selection--single,
+        .input_sender_id {
             border-left: 0;
             border-radius: 0 4px 4px 0;
             min-height: 2.75rem !important;
         }
 
-        .customized_select2 .select2-selection--single, .input_sender_id {
-            border-left: 0;
-            border-radius: 0 4px 4px 0;
-            min-height: 2.75rem !important;
+        .input-group > div.position-relative {
+            flex-grow: 1;
         }
     </style>
 
@@ -67,7 +67,7 @@
                                                        class="form-label required">{{ __('locale.labels.sending_server') }}</label>
                                                 <select class="select2 form-select" name="sending_server">
                                                     @foreach($sendingServers as $server)
-                                                        @if(isset($server->sendingServer) && $server->sendingServer->whatsapp)
+                                                        @if(isset($server->sendingServer) && $server->sendingServer->status == 1 && $server->sendingServer->whatsapp)
                                                             <option value="{{$server->sendingServer->id}}"> {{ $server->sendingServer->name }}</option>
                                                         @endif
                                                     @endforeach
@@ -81,23 +81,25 @@
 
                                     @endif
 
-
                                     @can('view_sender_id')
                                         @if(auth()->user()->customer->getOption('sender_id_verification') == 'yes')
                                             <div class="col-12">
                                                 <p class="text-uppercase">{{ __('locale.labels.originator') }}</p>
                                             </div>
-
                                             <div class="col-md-6 col-12 customized_select2">
                                                 <div class="mb-1">
-                                                    <label for="sender_id"
-                                                           class="form-label">{{ __('locale.labels.sender_id') }}</label>
+                                                    <label for="sender_id_check"
+                                                           class="form-label">{{ __('locale.labels.sender_id') }}
+                                                        <a class="text-success text-decoration-underline mx-1 text-uppercase cursor-pointer text"
+                                                           href="{{ route('customer.senderid.request') }}"
+                                                           target="__blank">{{ __('locale.labels.request_new') }}</a>
+                                                    </label>
                                                     <div class="input-group">
                                                         <div class="input-group-text">
                                                             <div class="form-check">
                                                                 <input type="radio" class="form-check-input sender_id"
                                                                        name="originator" checked value="sender_id"
-                                                                       id="sender_id_check"/>
+                                                                       id="sender_id_check" />
                                                                 <label class="form-check-label"
                                                                        for="sender_id_check"></label>
                                                             </div>
@@ -120,23 +122,34 @@
 
                                                     <div class="mb-1">
                                                         <label for="sender_id"
-                                                               class="form-label">{{ __('locale.labels.sender_id') }}</label>
+                                                               class="form-label">{{ __('locale.labels.sender_id') }}
+                                                            <span class="text-success font-small-1 text-uppercase text">
+                                                                ({{ __('locale.labels.select_one_or_insert_your_own') }})
+                                                            </span>
+                                                        </label>
                                                         <div class="input-group">
                                                             <div class="input-group-text">
                                                                 <div class="form-check">
                                                                     <input type="radio"
                                                                            class="form-check-input sender_id"
                                                                            name="originator" checked value="sender_id"
-                                                                           id="sender_id_check"/>
+                                                                           id="sender_id_check" />
                                                                     <label class="form-check-label"
                                                                            for="sender_id_check"></label>
                                                                 </div>
                                                             </div>
 
                                                             <div style="width: 17rem">
-                                                                <input type="text" id="sender_id"
-                                                                       class="form-control input_sender_id @error('sender_id') is-invalid @enderror"
-                                                                       name="sender_id[]">
+                                                                <select class="form-select max-length input_sender_id"
+                                                                        multiple
+                                                                        id="sender_id_custom"
+                                                                        name="sender_id[]">
+                                                                    @if(isset($sender_ids))
+                                                                        @foreach($sender_ids as $sender_id)
+                                                                            <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
+                                                                        @endforeach
+                                                                    @endif
+                                                                </select>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -146,10 +159,24 @@
                                                 <div class="col-12">
                                                     <div class="mb-1">
                                                         <label for="sender_id"
-                                                               class="form-label">{{__('locale.labels.sender_id')}}</label>
-                                                        <input type="text" id="sender_id"
-                                                               class="form-control @error('sender_id') is-invalid @enderror"
-                                                               name="sender_id[]">
+                                                               class="form-label">{{__('locale.labels.sender_id')}}
+
+                                                            <span class="text-success font-small-1 text-uppercase text">
+                                                                ({{ __('locale.labels.select_one_or_insert_your_own') }})
+                                                            </span>
+
+                                                        </label>
+                                                        <select class="form-select max-length input_sender_id"
+                                                                multiple
+                                                                id="sender_id_custom"
+                                                                name="sender_id[]">
+                                                            @if(isset($sender_ids))
+                                                                @foreach($sender_ids as $sender_id)
+                                                                    <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
+                                                                @endforeach
+                                                            @endif
+
+                                                        </select>
                                                         @error('sender_id')
                                                         <p><small class="text-danger">{{ $message }}</small></p>
                                                         @enderror
@@ -163,13 +190,17 @@
                                         <div class="col-md-6 col-12 customized_select2">
                                             <div class="mb-1">
                                                 <label for="phone_number"
-                                                       class="form-label">{{ __('locale.menu.Phone Numbers') }}</label>
+                                                       class="form-label">{{ __('locale.menu.Phone Numbers') }}
+                                                    <a class="text-success text-decoration-underline mx-1 text-uppercase cursor-pointer text"
+                                                       href="{{ route('customer.numbers.buy') }}"
+                                                       target="__blank">{{ __('locale.labels.request_new') }}</a>
+                                                </label>
                                                 <div class="input-group">
                                                     <div class="input-group-text">
                                                         <div class="form-check">
                                                             <input type="radio" class="form-check-input phone_number"
                                                                    value="phone_number" name="originator"
-                                                                   id="phone_number_check"/>
+                                                                   id="phone_number_check" />
                                                             <label class="form-check-label"
                                                                    for="phone_number_check"></label>
                                                         </div>
@@ -232,11 +263,26 @@
                                         </div>
                                     </div>
 
+
                                     <div class="col-12">
-                                        <div class="mb-1">
-                                            <label for="message"
-                                                   class="required form-label">{{__('locale.labels.message')}}</label>
+                                        <div class="mb-1 position-relative">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <label for="message" class="form-label required fw-semibold mb-0">
+                                                    {{ __('locale.labels.message') }}
+                                                </label>
+
+                                                @if(config('services.openai.active'))
+                                                    <button type="button"
+                                                            class="btn btn-outline-primary mb-1 btn-sm"
+                                                            data-bs-toggle="modal"
+                                                            data-bs-target="#aiMessageModal">
+                                                        ✨ {{ __('locale.labels.generate_with_ai') }}
+                                                    </button>
+                                                @endif
+                                            </div>
+
                                             <textarea class="form-control" name="message" rows="5"
+                                                      placeholder="{{ __('locale.labels.type_message') }}"
                                                       id="message"></textarea>
                                             <div class="d-flex justify-content-between">
                                                 <small class="text-primary text-uppercase text-start"
@@ -250,7 +296,19 @@
                                         </div>
                                     </div>
 
-                                    <div class="col-12">
+
+                                    <!-- Spinner Overlay -->
+                                    <div id="aiLoader"
+                                         class="position-fixed top-0 start-0 w-100 h-100 bg-white bg-opacity-75 d-none justify-content-center align-items-center"
+                                         style="z-index: 1055;">
+                                        <div class="spinner-border text-primary" role="status"
+                                             style="width: 3rem; height: 3rem;">
+                                            <span class="visually-hidden">{{ __('locale.labels.loading') }} ...</span>
+                                        </div>
+                                    </div>
+
+
+                                    <div class="col-md-6 col-12">
                                         <div class="mb-1">
                                             <label class="form-label"
                                                    for="language">{{ __('locale.labels.language') }}</label>
@@ -267,12 +325,12 @@
                                         </div>
                                     </div>
 
-                                    <div class="col-12">
+                                    <div class="col-md-6 col-12">
                                         <div class="mb-1">
                                             <label for="mms_file"
                                                    class="form-label">{{__('locale.labels.mms_file')}}</label>
                                             <input type="file" name="mms_file" class="form-control" id="mms_file"
-                                                   accept="image/*,video/*"/>
+                                                   accept="image/*,video/*" />
                                             @error('mms_file')
                                             <div class="text-danger">
                                                 {{ $message }}
@@ -305,7 +363,7 @@
                                             <label for="schedule_date"
                                                    class="form-label">{{ __('locale.labels.date') }}</label>
                                             <input type="text" id="schedule_date" name="schedule_date"
-                                                   class="form-control schedule_date" placeholder="YYYY-MM-DD"/>
+                                                   class="form-control schedule_date" placeholder="YYYY-MM-DD" />
                                             @error('schedule_date')
                                             <p><small class="text-danger">{{ $message }}</small></p>
                                             @enderror
@@ -316,7 +374,7 @@
                                         <div class="mb-1">
                                             <label for="time" class="form-label">{{ __('locale.labels.time') }}</label>
                                             <input type="text" id="time" class="form-control flatpickr-time text-start"
-                                                   name="schedule_time" placeholder="HH:MM"/>
+                                                   name="schedule_time" placeholder="HH:MM" />
                                             @error('schedule_time')
                                             <p><small class="text-danger">{{ $message }}</small></p>
                                             @enderror
@@ -392,7 +450,7 @@
                                             <label for="recurring_date"
                                                    class="form-label"> {{ __('locale.labels.end_date') }}</label>
                                             <input type="text" id="recurring_date" name="recurring_date"
-                                                   class="form-control schedule_date" placeholder="YYYY-MM-DD"/>
+                                                   class="form-control schedule_date" placeholder="YYYY-MM-DD" />
                                             @error('recurring_date')
                                             <p><small class="text-danger">{{ $message }}</small></p>
                                             @enderror
@@ -405,7 +463,7 @@
                                                    class="form-label">{{ __('locale.labels.end_time') }}</label>
                                             <input type="text" id="recurring_time"
                                                    class="form-control flatpickr-time text-start" name="recurring_time"
-                                                   placeholder="HH:MM"/>
+                                                   placeholder="HH:MM" />
                                             @error('recurring_time')
                                             <p><small class="text-danger">{{ $message }}</small></p>
                                             @enderror
@@ -469,6 +527,10 @@
     </section>
     <!-- // Basic Vertical form layout section end -->
 
+
+    <!-- AI Message Preview Modal -->
+    @include('customer.Campaigns._generateMessageModal')
+
 @endsection
 
 @section('vendor-script')
@@ -483,264 +545,355 @@
     <script src="{{ asset(mix('js/scripts/sms-counter.js')) }}"></script>
 
     <script>
-        $(document).ready(function () {
+      $(document).ready(function() {
 
-            $('.schedule_date').flatpickr({
-                minDate: "today",
-                dateFormat: "Y-m-d",
-                defaultDate: "{{ date('Y-m-d') }}",
-            });
+        $(".schedule_date").flatpickr({
+          minDate: "today",
+          dateFormat: "Y-m-d",
+          defaultDate: "{{ date('Y-m-d') }}"
+        });
 
-            $('.flatpickr-time').flatpickr({
-                enableTime: true,
-                noCalendar: true,
-                dateFormat: "H:i",
-                defaultDate: "{{ \Carbon\Carbon::now()->setTimezone(config('app.timezone'))->format('H:i') }}",
-            });
+        $(".flatpickr-time").flatpickr({
+          enableTime: true,
+          noCalendar: true,
+          dateFormat: "H:i",
+          defaultDate: "{{ \Carbon\Carbon::now()->setTimezone(config('app.timezone'))->format('H:i') }}"
+        });
 
-            $(".sender_id").on("click", function () {
-                $("#sender_id").prop("disabled", !this.checked);
-                $("#phone_number").prop("disabled", this.checked);
-            });
+        $(".sender_id").on("click", function() {
+          $("#sender_id").prop("disabled", !this.checked);
+          $("#phone_number").prop("disabled", this.checked);
+        });
 
-            $(".phone_number").on("click", function () {
-                $("#phone_number").prop("disabled", !this.checked);
-                $("#sender_id").prop("disabled", this.checked);
-            });
+        $(".phone_number").on("click", function() {
+          $("#phone_number").prop("disabled", !this.checked);
+          $("#sender_id").prop("disabled", this.checked);
+        });
 
 
-            let schedule = $('.schedule'),
-                scheduleTime = $(".schedule_time");
+        let schedule = $(".schedule"),
+          scheduleTime = $(".schedule_time");
 
-            if (schedule.prop('checked') === true) {
-                scheduleTime.show();
-            } else {
-                scheduleTime.hide();
+        if (schedule.prop("checked") === true) {
+          scheduleTime.show();
+        } else {
+          scheduleTime.hide();
+        }
+
+        $(".advanced_div").hide();
+
+        schedule.change(function() {
+          scheduleTime.fadeToggle();
+        });
+
+        $(".advanced").change(function() {
+          $(".advanced_div").fadeToggle();
+        });
+
+        $.createDomRules({
+
+          parentSelector: "body",
+          scopeSelector: "form",
+          showTargets: function(rule, $controller, condition, $targets) {
+            $targets.fadeIn();
+          },
+          hideTargets: function(rule, $controller, condition, $targets) {
+            $targets.fadeOut();
+          },
+
+          rules: [
+            {
+              controller: "#frequency_cycle",
+              value: "custom",
+              condition: "==",
+              targets: ".show-custom"
+            },
+            {
+              controller: "#frequency_cycle",
+              value: "onetime",
+              condition: "!=",
+              targets: ".show-recurring"
+            },
+            {
+              controller: ".message_type",
+              value: "mms",
+              condition: "==",
+              targets: ".send-mms"
             }
-
-            $('.advanced_div').hide();
-
-            schedule.change(function () {
-                scheduleTime.fadeToggle();
-            });
-
-            $('.advanced').change(function () {
-                $('.advanced_div').fadeToggle();
-            });
-
-            $.createDomRules({
-
-                parentSelector: 'body',
-                scopeSelector: 'form',
-                showTargets: function (rule, $controller, condition, $targets) {
-                    $targets.fadeIn();
-                },
-                hideTargets: function (rule, $controller, condition, $targets) {
-                    $targets.fadeOut();
-                },
-
-                rules: [
-                    {
-                        controller: '#frequency_cycle',
-                        value: 'custom',
-                        condition: '==',
-                        targets: '.show-custom',
-                    },
-                    {
-                        controller: '#frequency_cycle',
-                        value: 'onetime',
-                        condition: '!=',
-                        targets: '.show-recurring',
-                    },
-                    {
-                        controller: '.message_type',
-                        value: 'mms',
-                        condition: '==',
-                        targets: '.send-mms',
-                    }
-                ]
-            });
+          ]
+        });
 
 
-            $(".select2").each(function () {
-                let $this = $(this);
-                $this.wrap('<div class="position-relative"></div>');
-                $this.select2({
-                    // the following code is used to disable x-scrollbar when click in select input and
-                    // take 100% width in responsive also
-                    dropdownAutoWidth: true,
-                    width: '100%',
-                    dropdownParent: $this.parent()
-                });
-            });
+        $(".select2").each(function() {
+          let $this = $(this);
+          $this.wrap("<div class=\"position-relative\"></div>");
+          $this.select2({
+            // the following code is used to disable x-scrollbar when click in select input and
+            // take 100% width in responsive also
+            dropdownAutoWidth: true,
+            width: "100%",
+            dropdownParent: $this.parent()
+          });
+        });
 
-            let $remaining = $('#remaining'),
-                $messages = $remaining.next(),
-                $get_msg = $("#message"),
-                merge_state = $('#available_tag'),
-                firstInvalid = $('form').find('.is-invalid').eq(0);
-
-            if (firstInvalid.length) {
-                $('body, html').stop(true, true).animate({
-                    'scrollTop': firstInvalid.offset().top - 200 + 'px'
-                }, 200);
+        $("#sender_id_custom").select2({
+          tags: true,  // Allows new values
+          autofocus: true,
+          maximumSelectionLength: 1,
+          language: {
+            maximumSelected: function() {
+              return "{{ __('locale.labels.single_sender_id') }}";
             }
-
-            $("#language").each(function () {
-                let $this = $(this);
-                $this.wrap('<div class="position-relative"></div>');
-                $this.select2({
-                    // the following code is used to disable x-scrollbar when click in select input and
-                    // take 100% width in responsive also
-                    dropdownAutoWidth: true,
-                    width: '100%',
-                    dropdownParent: $this.parent(),
-                });
-            });
+          }
+        });
 
 
-            function get_character() {
-                if ($get_msg[0].value !== null) {
+        let $remaining = $("#remaining"),
+          $messages = $remaining.next(),
+          $get_msg = $("#message"),
+          merge_state = $("#available_tag"),
+          firstInvalid = $("form").find(".is-invalid").eq(0);
 
-                    let data = SmsCounter.count($get_msg[0].value, 'WHATSAPP');
-                    $remaining.text(data.remaining + " {!! __('locale.labels.characters_remaining') !!}");
-                    $messages.text(data.messages + " {!! __('locale.labels.message') !!}" + '(s)');
+        if (firstInvalid.length) {
+          $("body, html").stop(true, true).animate({
+            "scrollTop": firstInvalid.offset().top - 200 + "px"
+          }, 200);
+        }
 
-                }
+        $("#language").each(function() {
+          let $this = $(this);
+          $this.wrap("<div class=\"position-relative\"></div>");
+          $this.select2({
+            // the following code is used to disable x-scrollbar when click in select input and
+            // take 100% width in responsive also
+            dropdownAutoWidth: true,
+            width: "100%",
+            dropdownParent: $this.parent()
+          });
+        });
 
-            }
+
+        function get_character() {
+          if ($get_msg[0].value !== null) {
+
+            let data = SmsCounter.count($get_msg[0].value, "WHATSAPP");
+            $remaining.text(data.remaining + " {!! __('locale.labels.characters_remaining') !!}");
+            $messages.text(data.messages + " {!! __('locale.labels.message') !!}" + "(s)");
+
+          }
+
+        }
 
 
-            merge_state.on('change', function () {
+        merge_state.on("change", function() {
+          const caretPos = $get_msg[0].selectionStart;
+          const textAreaTxt = $get_msg.val();
+          let txtToAdd = this.value;
+          if (txtToAdd) {
+            txtToAdd = "{" + txtToAdd + "}";
+          }
+
+          $get_msg.val(textAreaTxt.substring(0, caretPos) + txtToAdd + textAreaTxt.substring(caretPos));
+        });
+
+
+        $("#sms_template").on("change", function() {
+
+          let template_id = $(this).val();
+
+          if (!template_id) {
+            return;
+          }
+
+          $.ajax({
+            url: "{{ url('templates/show-data')}}" + "/" + template_id,
+            type: "POST",
+            data: {
+              _token: "{{csrf_token()}}"
+            },
+            cache: false,
+            success: function(data) {
+              if (data.status === "success") {
                 const caretPos = $get_msg[0].selectionStart;
                 const textAreaTxt = $get_msg.val();
-                let txtToAdd = this.value;
-                if (txtToAdd) {
-                    txtToAdd = '{' + txtToAdd + '}';
-                }
+                let txtToAdd = data.message;
 
-                $get_msg.val(textAreaTxt.substring(0, caretPos) + txtToAdd + textAreaTxt.substring(caretPos));
-            });
+                $get_msg.val(textAreaTxt.substring(0, caretPos) + txtToAdd + textAreaTxt.substring(caretPos)).val().length;
 
+                get_character();
 
-            $("#sms_template").on('change', function () {
-
-                let template_id = $(this).val();
-
-                $.ajax({
-                    url: "{{ url('templates/show-data')}}" + '/' + template_id,
-                    type: "POST",
-                    data: {
-                        _token: "{{csrf_token()}}"
-                    },
-                    cache: false,
-                    success: function (data) {
-                        if (data.status === 'success') {
-                            const caretPos = $get_msg[0].selectionStart;
-                            const textAreaTxt = $get_msg.val();
-                            let txtToAdd = data.message;
-
-                            $get_msg.val(textAreaTxt.substring(0, caretPos) + txtToAdd + textAreaTxt.substring(caretPos)).val().length;
-
-                            get_character();
-
-                        } else {
-                            toastr['warning'](data.message, "{{ __('locale.labels.attention') }}", {
-                                closeButton: true,
-                                positionClass: 'toast-top-right',
-                                progressBar: true,
-                                newestOnTop: true,
-                                rtl: isRtl
-                            });
-                        }
-                    },
-                    error: function (reject) {
-                        if (reject.status === 422) {
-                            let errors = reject.responseJSON.errors;
-                            $.each(errors, function (key, value) {
-                                toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
-                                    closeButton: true,
-                                    positionClass: 'toast-top-right',
-                                    progressBar: true,
-                                    newestOnTop: true,
-                                    rtl: isRtl
-                                });
-                            });
-                        } else {
-                            toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
-                                closeButton: true,
-                                positionClass: 'toast-top-right',
-                                progressBar: true,
-                                newestOnTop: true,
-                                rtl: isRtl
-                            });
-                        }
-                    }
+              } else {
+                toastr["warning"](data.message, "{{ __('locale.labels.attention') }}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
                 });
-            });
-
-            $get_msg.keyup(get_character);
-
-            $("#contact_groups").on('change', function () {
-
-                let contact_id = $(this).val();
-
-                if (contact_id === 0) {
-                    return false;
-                }
-
-                $.ajax({
-                    url: "{{ url('tags/get-data')}}" + '/' + contact_id,
-                    type: "POST",
-                    data: {
-                        _token: "{{csrf_token()}}"
-                    },
-                    cache: false,
-                    success: function (data) {
-                        if (data.status === 'success') {
-                            merge_state.empty();
-                            $.each(data.contactFields, function (index, field) {
-                                merge_state.append('<option value="' + field.tag + '">' + field.label + '</option>');
-                            });
-
-                            // Trigger select2 to update the UI
-                            merge_state.select2();
-
-                        } else {
-                            toastr['warning'](data.message, "{{ __('locale.labels.attention') }}", {
-                                closeButton: true,
-                                positionClass: 'toast-top-right',
-                                progressBar: true,
-                                newestOnTop: true,
-                                rtl: isRtl
-                            });
-                        }
-                    },
-                    error: function (reject) {
-                        if (reject.status === 422) {
-                            let errors = reject.responseJSON.errors;
-                            $.each(errors, function (key, value) {
-                                toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
-                                    closeButton: true,
-                                    positionClass: 'toast-top-right',
-                                    progressBar: true,
-                                    newestOnTop: true,
-                                    rtl: isRtl
-                                });
-                            });
-                        } else {
-                            toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
-                                closeButton: true,
-                                positionClass: 'toast-top-right',
-                                progressBar: true,
-                                newestOnTop: true,
-                                rtl: isRtl
-                            });
-                        }
-                    }
+              }
+            },
+            error: function(reject) {
+              if (reject.status === 422) {
+                let errors = reject.responseJSON.errors;
+                $.each(errors, function(key, value) {
+                  toastr["warning"](value[0], "{{__('locale.labels.attention')}}", {
+                    closeButton: true,
+                    positionClass: "toast-top-right",
+                    progressBar: true,
+                    newestOnTop: true,
+                    rtl: isRtl
+                  });
                 });
-            });
-
+              } else {
+                toastr["warning"](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
+                });
+              }
+            }
+          });
         });
+
+        $get_msg.keyup(get_character);
+
+        $("#contact_groups").on("change", function() {
+
+          let contact_id = $(this).val();
+
+          if (contact_id === 0) {
+            return false;
+          }
+
+          $.ajax({
+            url: "{{ url('tags/get-data')}}" + "/" + contact_id,
+            type: "POST",
+            data: {
+              _token: "{{csrf_token()}}"
+            },
+            cache: false,
+            success: function(data) {
+              if (data.status === "success") {
+                merge_state.empty();
+                $.each(data.contactFields, function(index, field) {
+                  merge_state.append("<option value=\"" + field.tag + "\">" + field.label + "</option>");
+                });
+
+                // Trigger select2 to update the UI
+                merge_state.select2();
+
+              } else {
+                toastr["warning"](data.message, "{{ __('locale.labels.attention') }}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
+                });
+              }
+            },
+            error: function(reject) {
+              if (reject.status === 422) {
+                let errors = reject.responseJSON.errors;
+                $.each(errors, function(key, value) {
+                  toastr["warning"](value[0], "{{__('locale.labels.attention')}}", {
+                    closeButton: true,
+                    positionClass: "toast-top-right",
+                    progressBar: true,
+                    newestOnTop: true,
+                    rtl: isRtl
+                  });
+                });
+              } else {
+                toastr["warning"](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
+                });
+              }
+            }
+          });
+        });
+
+
+        $("#generateAiMessage").on("click", function() {
+          const goal = $("#aiGoal").val().trim();
+          const tone = $("#aiTone").val();
+          const audience = $("#aiAudience").val().trim();
+          const loader = $("#aiLoader");
+          const generateBtn = $("#generateAiMessage");
+
+          if (!goal || !audience) {
+            toastr["warning"]("{{ __('locale.ai.fill_out_fields') }}", "{{ __('locale.labels.attention') }}", {
+              closeButton: true,
+              positionClass: "toast-top-right",
+              progressBar: true,
+              newestOnTop: true,
+              rtl: isRtl
+            });
+            return;
+          }
+
+          loader.removeClass("d-none");
+          generateBtn.prop("disabled", true);
+
+          $.ajax({
+            url: "{{ route('customer.openai.generate') }}",
+            type: "POST",
+            data: {
+              _token: "{{ csrf_token() }}",
+              goal: goal,
+              tone: tone,
+              audience: audience
+            },
+            cache: false,
+            success: function(data) {
+              if (data.success && data.message) {
+                $("#message").val(data.message);
+                bootstrap.Modal.getInstance(document.getElementById("aiMessageModal")).hide();
+              } else {
+                toastr["warning"]("{{ __('locale.ai.error') }}", "{{ __('locale.labels.attention') }}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
+                });
+              }
+            },
+            error: function(reject) {
+              if (reject.status === 422) {
+                let errors = reject.responseJSON.errors;
+                $.each(errors, function(key, value) {
+                  toastr["warning"](value[0], "{{ __('locale.labels.attention') }}", {
+                    closeButton: true,
+                    positionClass: "toast-top-right",
+                    progressBar: true,
+                    newestOnTop: true,
+                    rtl: isRtl
+                  });
+                });
+              } else {
+                toastr["warning"](reject.responseJSON?.message || "Unexpected error", "{{ __('locale.labels.attention') }}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
+                });
+              }
+            },
+            complete: function() {
+              loader.addClass("d-none");
+              generateBtn.prop("disabled", false);
+            }
+          });
+        });
+
+      });
     </script>
 @endsection

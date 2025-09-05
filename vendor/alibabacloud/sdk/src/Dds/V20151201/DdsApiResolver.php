@@ -9,6 +9,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method AllocatePublicNetworkAddress allocatePublicNetworkAddress(array $options = [])
  * @method CheckCloudResourceAuthorized checkCloudResourceAuthorized(array $options = [])
  * @method CheckRecoveryCondition checkRecoveryCondition(array $options = [])
+ * @method CheckServiceLinkedRole checkServiceLinkedRole(array $options = [])
  * @method CreateAccount createAccount(array $options = [])
  * @method CreateBackup createBackup(array $options = [])
  * @method CreateDBInstance createDBInstance(array $options = [])
@@ -20,7 +21,10 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DeleteGlobalSecurityIPGroup deleteGlobalSecurityIPGroup(array $options = [])
  * @method DeleteNode deleteNode(array $options = [])
  * @method DescribeAccounts describeAccounts(array $options = [])
+ * @method DescribeActiveOperationMaintenanceConfig describeActiveOperationMaintenanceConfig(array $options = [])
+ * @method DescribeActiveOperationTask describeActiveOperationTask(array $options = [])
  * @method DescribeActiveOperationTaskCount describeActiveOperationTaskCount(array $options = [])
+ * @method DescribeActiveOperationTaskRegion describeActiveOperationTaskRegion(array $options = [])
  * @method DescribeActiveOperationTasks describeActiveOperationTasks(array $options = [])
  * @method DescribeActiveOperationTaskType describeActiveOperationTaskType(array $options = [])
  * @method DescribeAuditLogFilter describeAuditLogFilter(array $options = [])
@@ -42,6 +46,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeDBInstancePerformance describeDBInstancePerformance(array $options = [])
  * @method DescribeDBInstances describeDBInstances(array $options = [])
  * @method DescribeDBInstancesOverview describeDBInstancesOverview(array $options = [])
+ * @method DescribeDBInstanceSpecInfo describeDBInstanceSpecInfo(array $options = [])
  * @method DescribeDBInstanceSSL describeDBInstanceSSL(array $options = [])
  * @method DescribeDBInstanceSwitchLog describeDBInstanceSwitchLog(array $options = [])
  * @method DescribeDBInstanceTDEInfo describeDBInstanceTDEInfo(array $options = [])
@@ -62,6 +67,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeRegions describeRegions(array $options = [])
  * @method DescribeRenewalPrice describeRenewalPrice(array $options = [])
  * @method DescribeReplicaSetRole describeReplicaSetRole(array $options = [])
+ * @method DescribeRestoreDBInstanceList describeRestoreDBInstanceList(array $options = [])
  * @method DescribeRoleZoneInfo describeRoleZoneInfo(array $options = [])
  * @method DescribeRunningLogRecords describeRunningLogRecords(array $options = [])
  * @method DescribeSecurityGroupConfiguration describeSecurityGroupConfiguration(array $options = [])
@@ -80,6 +86,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method ModifyAuditLogFilter modifyAuditLogFilter(array $options = [])
  * @method ModifyAuditPolicy modifyAuditPolicy(array $options = [])
  * @method ModifyBackupPolicy modifyBackupPolicy(array $options = [])
+ * @method ModifyDBInstanceConfig modifyDBInstanceConfig(array $options = [])
  * @method ModifyDBInstanceConnectionString modifyDBInstanceConnectionString(array $options = [])
  * @method ModifyDBInstanceDescription modifyDBInstanceDescription(array $options = [])
  * @method ModifyDBInstanceDiskType modifyDBInstanceDiskType(array $options = [])
@@ -107,7 +114,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method RenewDBInstance renewDBInstance(array $options = [])
  * @method ResetAccountPassword resetAccountPassword(array $options = [])
  * @method RestartDBInstance restartDBInstance(array $options = [])
- * @method RestoreDBInstance restoreDBInstance(array $options = [])
+ * @method RestartNode restartNode(array $options = [])
  * @method SwitchDBInstanceHA switchDBInstanceHA(array $options = [])
  * @method TagResources tagResources(array $options = [])
  * @method TransferClusterBackup transferClusterBackup(array $options = [])
@@ -199,6 +206,8 @@ class CheckCloudResourceAuthorized extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getEngineVersion()
+ * @method $this withEngineVersion($value)
  * @method string getSrcRegion()
  * @method $this withSrcRegion($value)
  * @method string getResourceGroupId()
@@ -229,6 +238,18 @@ class CheckRecoveryCondition extends Rpc
 }
 
 /**
+ * @method string getResourceOwnerAccount()
+ * @method $this withResourceOwnerAccount($value)
+ * @method string getOwnerAccount()
+ * @method $this withOwnerAccount($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class CheckServiceLinkedRole extends Rpc
+{
+}
+
+/**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
  * @method string getAccountName()
@@ -243,6 +264,8 @@ class CheckRecoveryCondition extends Rpc
  * @method $this withOwnerId($value)
  * @method string getAccountPassword()
  * @method $this withAccountPassword($value)
+ * @method string getCharacterType()
+ * @method $this withCharacterType($value)
  */
 class CreateAccount extends Rpc
 {
@@ -708,6 +731,46 @@ class DescribeAccounts extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getResourceOwnerAccount()
+ * @method $this withResourceOwnerAccount($value)
+ * @method string getOwnerAccount()
+ * @method $this withOwnerAccount($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeActiveOperationMaintenanceConfig extends Rpc
+{
+}
+
+/**
+ * @method string getResourceOwnerId()
+ * @method $this withResourceOwnerId($value)
+ * @method string getProductId()
+ * @method $this withProductId($value)
+ * @method string getPageNumber()
+ * @method $this withPageNumber($value)
+ * @method string getIsHistory()
+ * @method $this withIsHistory($value)
+ * @method string getPageSize()
+ * @method $this withPageSize($value)
+ * @method string getTaskType()
+ * @method $this withTaskType($value)
+ * @method string getResourceOwnerAccount()
+ * @method $this withResourceOwnerAccount($value)
+ * @method string getOwnerAccount()
+ * @method $this withOwnerAccount($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class DescribeActiveOperationTask extends Rpc
+{
+}
+
+/**
+ * @method string getResourceOwnerId()
+ * @method $this withResourceOwnerId($value)
  * @method string getResourceGroupId()
  * @method $this withResourceGroupId($value)
  * @method string getResourceOwnerAccount()
@@ -724,12 +787,32 @@ class DescribeActiveOperationTaskCount extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getIsHistory()
+ * @method $this withIsHistory($value)
+ * @method string getTaskType()
+ * @method $this withTaskType($value)
+ * @method string getResourceOwnerAccount()
+ * @method $this withResourceOwnerAccount($value)
+ * @method string getOwnerAccount()
+ * @method $this withOwnerAccount($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeActiveOperationTaskRegion extends Rpc
+{
+}
+
+/**
+ * @method string getResourceOwnerId()
+ * @method $this withResourceOwnerId($value)
  * @method string getProductId()
  * @method $this withProductId($value)
  * @method string getChangeLevel()
  * @method $this withChangeLevel($value)
  * @method string getPageNumber()
  * @method $this withPageNumber($value)
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getInsName()
  * @method $this withInsName($value)
  * @method string getPageSize()
@@ -860,6 +943,8 @@ class DescribeAuditRecords extends Rpc
  * @method $this withResourceGroupId($value)
  * @method string getExcludeZoneId()
  * @method $this withExcludeZoneId($value)
+ * @method string getInstanceType()
+ * @method $this withInstanceType($value)
  * @method string getExcludeSecondaryZoneId()
  * @method $this withExcludeSecondaryZoneId($value)
  * @method string getInstanceChargeType()
@@ -1286,6 +1371,8 @@ class DescribeDBInstances extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getShowTags()
+ * @method $this withShowTags($value)
  * @method string getNetworkType()
  * @method $this withNetworkType($value)
  * @method string getEngineVersion()
@@ -1317,6 +1404,27 @@ class DescribeDBInstances extends Rpc
  */
 class DescribeDBInstancesOverview extends Rpc
 {
+}
+
+/**
+ * @method string getResourceOwnerId()
+ * @method $this withResourceOwnerId($value)
+ * @method string getInstanceClass()
+ * @method $this withInstanceClass($value)
+ * @method string getSecurityToken()
+ * @method $this withSecurityToken($value)
+ * @method string getResourceOwnerAccount()
+ * @method $this withResourceOwnerAccount($value)
+ * @method string getOwnerAccount()
+ * @method $this withOwnerAccount($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeDBInstanceSpecInfo extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -1454,6 +1562,8 @@ class DescribeGlobalSecurityIPGroupRelation extends Rpc
  * @method $this withToStartTime($value)
  * @method string getPageNumber()
  * @method $this withPageNumber($value)
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getPageSize()
  * @method $this withPageSize($value)
  * @method string getInstanceType()
@@ -1484,6 +1594,8 @@ class DescribeHistoryTasks extends Rpc
  * @method $this withResourceOwnerId($value)
  * @method string getToStartTime()
  * @method $this withToStartTime($value)
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getTaskId()
  * @method $this withTaskId($value)
  * @method string getToExecTime()
@@ -1740,6 +1852,31 @@ class DescribeRenewalPrice extends Rpc
  */
 class DescribeReplicaSetRole extends Rpc
 {
+}
+
+/**
+ * @method string getResourceOwnerId()
+ * @method $this withResourceOwnerId($value)
+ * @method string getCreationTimeAfter()
+ * @method $this withCreationTimeAfter($value)
+ * @method string getPageNumber()
+ * @method $this withPageNumber($value)
+ * @method string getPageSize()
+ * @method $this withPageSize($value)
+ * @method string getDBInstanceId()
+ * @method $this withDBInstanceId($value)
+ * @method string getResourceOwnerAccount()
+ * @method $this withResourceOwnerAccount($value)
+ * @method string getOwnerAccount()
+ * @method $this withOwnerAccount($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeRestoreDBInstanceList extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -2036,8 +2173,12 @@ class ListTagResources extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getSecondaryZoneId()
+ * @method $this withSecondaryZoneId($value)
  * @method string getEffectiveTime()
  * @method $this withEffectiveTime($value)
+ * @method string getHiddenZoneId()
+ * @method $this withHiddenZoneId($value)
  * @method string getDBInstanceId()
  * @method $this withDBInstanceId($value)
  * @method string getResourceOwnerAccount()
@@ -2092,6 +2233,8 @@ class MigrateToOtherZone extends Rpc
  * @method $this withOwnerAccount($value)
  * @method string getOwnerId()
  * @method $this withOwnerId($value)
+ * @method string getCharacterType()
+ * @method $this withCharacterType($value)
  */
 class ModifyAccountDescription extends Rpc
 {
@@ -2100,6 +2243,8 @@ class ModifyAccountDescription extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getSwitchTime()
  * @method $this withSwitchTime($value)
  * @method string getResourceOwnerAccount()
@@ -2213,6 +2358,29 @@ class ModifyAuditPolicy extends Rpc
  */
 class ModifyBackupPolicy extends Rpc
 {
+}
+
+/**
+ * @method string getResourceOwnerId()
+ * @method $this withResourceOwnerId($value)
+ * @method string getConfigName()
+ * @method $this withConfigName($value)
+ * @method string getDBInstanceId()
+ * @method $this withDBInstanceId($value)
+ * @method string getResourceOwnerAccount()
+ * @method $this withResourceOwnerAccount($value)
+ * @method string getOwnerAccount()
+ * @method $this withOwnerAccount($value)
+ * @method string getConfigValue()
+ * @method $this withConfigValue($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class ModifyDBInstanceConfig extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -2842,18 +3010,20 @@ class RestartDBInstance extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getRoleId()
+ * @method $this withRoleId($value)
  * @method string getDBInstanceId()
  * @method $this withDBInstanceId($value)
+ * @method string getNodeId()
+ * @method $this withNodeId($value)
  * @method string getResourceOwnerAccount()
  * @method $this withResourceOwnerAccount($value)
  * @method string getOwnerAccount()
  * @method $this withOwnerAccount($value)
- * @method string getBackupId()
- * @method $this withBackupId($value)
  * @method string getOwnerId()
  * @method $this withOwnerId($value)
  */
-class RestoreDBInstance extends Rpc
+class RestartNode extends Rpc
 {
 }
 
@@ -3069,6 +3239,8 @@ class UntagResources extends Rpc
  * @method $this withResourceOwnerId($value)
  * @method string getEngineVersion()
  * @method $this withEngineVersion($value)
+ * @method string getSwitchMode()
+ * @method $this withSwitchMode($value)
  * @method string getDBInstanceId()
  * @method $this withDBInstanceId($value)
  * @method string getResourceOwnerAccount()
@@ -3085,6 +3257,8 @@ class UpgradeDBInstanceEngineVersion extends Rpc
 /**
  * @method string getResourceOwnerId()
  * @method $this withResourceOwnerId($value)
+ * @method string getSwitchMode()
+ * @method $this withSwitchMode($value)
  * @method string getDBInstanceId()
  * @method $this withDBInstanceId($value)
  * @method string getResourceOwnerAccount()

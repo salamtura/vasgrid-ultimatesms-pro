@@ -32,6 +32,32 @@
 
                 <div class="col-12">
                     <div class="mb-1">
+                        <label for="client_can_create_subaccount" class="form-label required">{{__('locale.settings.client_can_create_subaccount')}}</label>
+                        <select class="form-select" id="client_can_create_subaccount" name="client_can_create_subaccount">
+                            <option value="1" @if(config('account.create_subaccount') === true) selected @endif>{{__('locale.labels.yes')}}</option>
+                            <option value="0" @if(config('account.create_subaccount') === false) selected @endif>{{__('locale.labels.no')}}</option>
+                        </select>
+                    </div>
+                    @error('client_can_create_subaccount')
+                    <p><small class="text-danger">{{ $message }}</small></p>
+                    @enderror
+                </div>
+
+                <div class="col-12">
+                    <div class="mb-1">
+                        <label for="client_can_delete_subaccount" class="form-label required">{{__('locale.settings.client_can_delete_subaccount')}}</label>
+                        <select class="form-select" id="client_can_delete_subaccount" name="client_can_delete_subaccount">
+                            <option value="1" @if(config('account.delete_subaccount') === true) selected @endif>{{__('locale.labels.yes')}}</option>
+                            <option value="0" @if(config('account.delete_subaccount') === false) selected @endif>{{__('locale.labels.no')}}</option>
+                        </select>
+                    </div>
+                    @error('client_can_delete_subaccount')
+                    <p><small class="text-danger">{{ $message }}</small></p>
+                    @enderror
+                </div>
+
+                <div class="col-12">
+                    <div class="mb-1">
                         <label for="registration_verification" class="form-label required">{{__('locale.settings.registration_verification')}}</label>
                         <select class="form-select" id="registration_verification" name="registration_verification">
                             <option value="1" @if(config('account.verify_account') === true) selected @endif>{{__('locale.labels.yes')}}</option>

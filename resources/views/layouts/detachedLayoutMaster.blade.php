@@ -1,8 +1,8 @@
 @isset($pageConfigs)
-{!! Helper::updatePageConfig($pageConfigs) !!}
+{!! \App\Helpers\Helper::updatePageConfig($pageConfigs) !!}
 @endisset
 
-@php $configData = Helper::applClasses(); @endphp
+@php $configData = \App\Helpers\Helper::applClasses(); @endphp
 
         <!DOCTYPE html>
 <html class="loading {{($configData['theme'] === 'light') ? '' : $configData['layoutTheme'] }}"

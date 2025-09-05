@@ -8,11 +8,13 @@
     use App\Library\CoinPayments;
     use App\Library\Flutterwave;
     use App\Library\MPGS;
+    use App\Library\NowPaymentsAPI;
     use App\Library\OrangeMoney;
     use App\Library\PayHereLK;
     use App\Library\PayU;
     use App\Library\PayUMoney;
     use App\Library\TwoCheckout;
+    use App\Models\AppConfig;
     use App\Models\Country;
     use App\Models\Keywords;
     use App\Models\PaymentMethods;
@@ -38,10 +40,22 @@
     use Paynow\Payments\HashMismatchException;
     use Paynow\Payments\InvalidIntegrationException;
     use Paynow\Payments\Paynow;
-    use PayPalCheckoutSdk\Core\PayPalHttpClient;
-    use PayPalCheckoutSdk\Core\ProductionEnvironment;
-    use PayPalCheckoutSdk\Core\SandboxEnvironment;
-    use PayPalCheckoutSdk\Orders\OrdersCreateRequest;
+    use PaypalServerSdkLib\Authentication\ClientCredentialsAuthCredentialsBuilder;
+    use PaypalServerSdkLib\Environment;
+    use PaypalServerSdkLib\Exceptions\ApiException;
+    use PaypalServerSdkLib\Logging\LoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\RequestLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Logging\ResponseLoggingConfigurationBuilder;
+    use PaypalServerSdkLib\Models\Builders\AmountBreakdownBuilder;
+    use PaypalServerSdkLib\Models\Builders\AmountWithBreakdownBuilder;
+    use PaypalServerSdkLib\Models\Builders\ItemBuilder;
+    use PaypalServerSdkLib\Models\Builders\MoneyBuilder;
+    use PaypalServerSdkLib\Models\Builders\OrderApplicationContextBuilder;
+    use PaypalServerSdkLib\Models\Builders\OrderRequestBuilder;
+    use PaypalServerSdkLib\Models\Builders\PurchaseUnitRequestBuilder;
+    use PaypalServerSdkLib\Models\CheckoutPaymentIntent;
+    use PaypalServerSdkLib\PaypalServerSdkClientBuilder;
+    use Psr\Log\LogLevel;
     use Psr\SimpleCache\InvalidArgumentException;
     use Razorpay\Api\Api;
     use Razorpay\Api\Errors\BadRequestError;
@@ -49,6 +63,7 @@
     use SimpleXMLElement;
     use Str;
     use Stripe\Stripe;
+    use Stripe\TaxRate;
     use Throwable;
 
     class EloquentKeywordRepository extends EloquentBaseRepository implements KeywordRepository
@@ -142,7 +157,7 @@
 
             if ($input['status'] == 'assigned') {
                 $current                = Carbon::now();
-                $keyword->validity_date = $current->add($keyword->frequency_unit, $keyword->frequency_amount);
+                $keyword->validity_date = $current->add($keyword->frequency_unit, (int) $keyword->frequency_amount);
             }
 
             if ( ! $this->save($keyword)) {
@@ -343,56 +358,119 @@
                 $item_name     = __('locale.keywords.payment_for_keyword') . ' ' . $keyword->keyword_name;
                 $price         = $keyword->price;
                 $currency_code = $keyword->currency->code;
+                $taxAmount     = 0;
+                $totalAmount   = $price;
+                $taxRate       = 0;
+
+                $country = Country::where('name', $input['country'])->first();
+
+                if ($country) {
+                    $taxRate = AppConfig::getTaxByCountry($country);
+                    if ($taxRate > 0) {
+                        $taxAmount   = ($price * $taxRate) / 100;
+                        $totalAmount = $price + $taxAmount;
+                    }
+                }
+
 
                 switch ($paymentMethod->type) {
 
                     case PaymentMethods::TYPE_PAYPAL:
 
+
+// Create the order request
+                        $orderRequest = OrderRequestBuilder::init(
+                            CheckoutPaymentIntent::CAPTURE,
+                            [
+                                PurchaseUnitRequestBuilder::init(
+                                    AmountWithBreakdownBuilder::init(
+                                        $keyword->currency->code,
+                                        $totalAmount
+                                    )->breakdown(
+                                        AmountBreakdownBuilder::init()
+                                            ->itemTotal(
+                                                MoneyBuilder::init($keyword->currency->code, $price)->build() // ✅ Corrected here
+                                            )
+                                            ->taxTotal(
+                                                MoneyBuilder::init($keyword->currency->code, $taxAmount)->build() // ✅ And here
+                                            )
+                                            ->build()
+                                    )->build()
+                                )->referenceId($keyword->user->id . '_' . $keyword->uid)
+                                    ->description($item_name)
+                                    ->items([
+                                        ItemBuilder::init(
+                                            $item_name,
+                                            MoneyBuilder::init($keyword->currency->code, $price)->build(),
+                                            1
+                                        )
+                                            ->description($item_name)
+                                            ->sku($keyword->user->id . '_' . $keyword->uid)
+                                            ->tax(
+                                                MoneyBuilder::init($keyword->currency->code, $taxAmount)->build() // ✅ Tax amount fixed here
+                                            )
+                                            ->category('DIGITAL_GOODS')
+                                            ->build(),
+                                    ])
+                                    ->build(),
+                            ]
+                        )->applicationContext(
+                            OrderApplicationContextBuilder::init()
+                                ->cancelUrl(route('customer.keywords.payment_cancel', $keyword->uid))
+                                ->returnUrl(route('customer.keywords.payment_success', $keyword->uid))
+                                ->brandName(config('app.name'))
+                                ->locale(config('app.locale'))
+                                ->shippingPreference("NO_SHIPPING")
+                                ->userAction("PAY_NOW")
+                                ->build()
+                        )->build();
+// Build the PayPal client
+                        $client = PaypalServerSdkClientBuilder::init()
+                            ->clientCredentialsAuthCredentials(
+                                ClientCredentialsAuthCredentialsBuilder::init(
+                                    $credentials->client_id,
+                                    $credentials->secret
+                                )
+                            );
+
                         if ($credentials->environment == 'sandbox') {
-                            $environment = new SandboxEnvironment($credentials->client_id, $credentials->secret);
+                            $client->environment(Environment::SANDBOX);
                         } else {
-                            $environment = new ProductionEnvironment($credentials->client_id, $credentials->secret);
+                            $client->environment(Environment::PRODUCTION);
                         }
 
-                        $client = new PayPalHttpClient($environment);
+// Add logging configuration and build the client
+                        $client = $client->loggingConfiguration(
+                            LoggingConfigurationBuilder::init()
+                                ->level(LogLevel::INFO)
+                                ->requestConfiguration(RequestLoggingConfigurationBuilder::init()->body(true))
+                                ->responseConfiguration(ResponseLoggingConfigurationBuilder::init()->headers(true))
+                        )->build();
 
-                        $request = new OrdersCreateRequest();
-                        $request->prefer('return=representation');
-
-                        $request->body = [
-                            'intent'              => 'CAPTURE',
-                            'purchase_units'      => [[
-                                'reference_id' => $keyword->user->id . '_' . $keyword->uid,
-                                'description'  => $item_name,
-                                'amount'       => [
-                                    'value'         => $keyword->price,
-                                    'currency_code' => $keyword->currency->code,
-                                ],
-                            ]],
-                            'application_context' => [
-                                'brand_name' => config('app.name'),
-                                'locale'     => config('app.locale'),
-                                'cancel_url' => route('customer.keywords.payment_cancel', $keyword->uid),
-                                'return_url' => route('customer.keywords.payment_success', $keyword->uid),
-                            ],
-                        ];
+// ✅ Call getOrdersController() on the PaypalServerSdkClient instance
 
                         try {
-                            $response = $client->execute($request);
 
-                            if (isset($response->result->links)) {
-                                foreach ($response->result->links as $link) {
-                                    if ($link->rel == 'approve') {
-                                        $redirect_url = $link->href;
+                            $response = $client->getOrdersController()->ordersCreate([
+                                'body'   => $orderRequest,
+                                'prefer' => 'return=minimal',
+                            ]);
+
+                            $redirect_url = null;
+
+                            if ( ! empty($response->getResult()->getId()) && ! empty($response->getResult()->getLinks())) {
+                                foreach ($response->getResult()->getLinks() as $link) {
+                                    if ($link->getRel() == 'approve') {
+                                        $redirect_url = $link->getHref();
                                         break;
                                     }
                                 }
                             }
 
                             if (isset($redirect_url)) {
-                                if ( ! empty($response->result->id)) {
+                                if ( ! empty($response->getResult()->getId())) {
                                     Session::put('payment_method', $paymentMethod->type);
-                                    Session::put('paypal_payment_id', $response->result->id);
+                                    Session::put('paypal_payment_id', $response->getResult()->getId());
                                 }
 
                                 return response()->json([
@@ -405,15 +483,11 @@
                                 'status'  => 'error',
                                 'message' => __('locale.exceptions.something_went_wrong'),
                             ]);
-
-                        } catch (Exception $exception) {
-
-                            $errorData    = json_decode($exception->getMessage(), true);
-                            $errorMessage = $errorData['details'][0]['description'] ?? 'An error occurred while processing the payment.';
+                        } catch (ApiException $exception) {
 
                             return response()->json([
                                 'status'  => 'error',
-                                'message' => $errorMessage,
+                                'message' => $exception->getMessage(),
                             ]);
                         }
 
@@ -444,22 +518,35 @@
 
                         $publishable_key = $credentials->publishable_key;
                         $secret_key      = $credentials->secret_key;
+                        $taxRateData     = null;
 
                         Stripe::setApiKey($secret_key);
 
                         try {
+                            if ( ! empty($taxRate)) {
+                                $taxRateData = TaxRate::create([
+                                    'display_name' => 'VAT',
+                                    'description'  => 'VAT',
+                                    'percentage'   => $taxRate,
+                                    'inclusive'    => false,
+                                    'country'      => $country->iso_code,
+                                    'jurisdiction' => $country->iso_code,
+                                ]);
+                            }
+
                             $checkout_session = \Stripe\Checkout\Session::create([
                                 'payment_method_types' => ['card'],
                                 'customer_email'       => $input['email'],
                                 'line_items'           => [[
                                     'price_data' => [
                                         'currency'     => $keyword->currency->code,
-                                        'unit_amount'  => $keyword->price,
+                                        'unit_amount'  => Helper::getStripeAmount($price, $keyword->currency->code),
                                         'product_data' => [
                                             'name' => $item_name,
                                         ],
                                     ],
                                     'quantity'   => 1,
+                                    'tax_rates'  => $taxRateData ? [$taxRateData->id] : [],
                                 ]],
                                 'mode'                 => 'payment',
                                 'success_url'          => route('customer.keywords.payment_success', $keyword->uid),
@@ -498,7 +585,7 @@
                         }
                         $checkout->param('return_url', route('customer.keywords.payment_success', $keyword->uid));
                         $checkout->param('li_0_name', $item_name);
-                        $checkout->param('li_0_price', $keyword->price);
+                        $checkout->param('li_0_price', $price);
                         $checkout->param('li_0_quantity', 1);
                         $checkout->param('card_holder_name', $input['first_name'] . ' ' . $input['last_name']);
                         $checkout->param('city', $input['city']);
@@ -518,7 +605,7 @@
                             CURLOPT_RETURNTRANSFER => true,
                             CURLOPT_CUSTOMREQUEST  => 'POST',
                             CURLOPT_POSTFIELDS     => json_encode([
-                                'amount'   => round($keyword->price) * 100,
+                                'amount'   => round($price) * 100,
                                 'email'    => $input['email'],
                                 'metadata' => [
                                     'keyword_id'   => $keyword->uid,
@@ -570,7 +657,7 @@
 
                         Session::put('payment_method', $paymentMethod->type);
 
-                        $signature = "$credentials->client_secret~$credentials->client_id~keyword$keyword->uid~$keyword->price~$keyword->currency->code";
+                        $signature = "$credentials->client_secret~$credentials->client_id~keyword$keyword->uid~$price~$keyword->currency->code";
                         $signature = md5($signature);
 
                         $payu = new PayU();
@@ -579,7 +666,7 @@
                         $payu->param('ApiKey', $credentials->client_secret);
                         $payu->param('referenceCode', 'keyword' . $keyword->uid);
                         $payu->param('description', $item_name);
-                        $payu->param('amount', $keyword->price);
+                        $payu->param('amount', $price);
                         $payu->param('currency', $keyword->currency->code);
                         $payu->param('buyerEmail', $input['email']);
                         $payu->param('signature', $signature);
@@ -599,7 +686,7 @@
                         );
 
                         $payment = $paynow->createPayment($keyword->uid, $input['email']);
-                        $payment->add($item_name, $keyword->price);
+                        $payment->add($item_name, $price);
 
                         try {
                             $response = $paynow->send($payment);
@@ -636,8 +723,9 @@
                         $order = [
                             'merchant'    => $credentials->merchant_id,
                             'item_name'   => $item_name,
-                            'amountf'     => $keyword->price,
+                            'amountf'     => $price,
                             'currency'    => $keyword->currency->code,
+                            'custom'      => 'keyword',
                             'success_url' => route('customer.keywords.payment_success', $keyword->uid),
                             'cancel_url'  => route('customer.keywords.payment_cancel', $keyword->uid),
                         ];
@@ -659,7 +747,7 @@
 
                         $payload = [
                             'purpose'                 => $item_name,
-                            'amount'                  => $keyword->price,
+                            'amount'                  => $price,
                             'phone'                   => $input['phone'],
                             'buyer_name'              => $name,
                             'redirect_url'            => route('customer.keywords.payment_success', $keyword->uid),
@@ -716,12 +804,12 @@
                         $environment = $credentials->environment;
                         $txnid       = substr(hash('sha256', mt_rand() . microtime()), 0, 20);
                         $pinfo       = $item_name;
-                        $hash        = strtolower(hash('sha512', $credentials->merchant_key . '|' . $txnid . '|' . $keyword->price . '|' . $pinfo . '|' . $input['first_name'] . '|' . $input['email'] . '||||||||||||' . $credentials->merchant_salt));
+                        $hash        = strtolower(hash('sha512', $credentials->merchant_key . '|' . $txnid . '|' . $price . '|' . $pinfo . '|' . $input['first_name'] . '|' . $input['email'] . '||||||||||||' . $credentials->merchant_salt));
 
                         $payumoney = new PayUMoney($environment);
 
                         $payumoney->param('key', $credentials->merchant_key);
-                        $payumoney->param('amount', $keyword->price);
+                        $payumoney->param('amount', $price);
                         $payumoney->param('hash', $hash);
                         $payumoney->param('txnid', $txnid);
                         $payumoney->param('firstname', $input['first_name']);
@@ -755,21 +843,33 @@
                         try {
                             $api = new Api($credentials->key_id, $credentials->key_secret);
 
-                            $link = $api->invoice->create([
-                                'type'        => 'link',
-                                'amount'      => $keyword->price * 100,
-                                'description' => $item_name,
-                                'customer'    => [
-                                    'email' => $input['email'],
+                            $link = $api->paymentLink->create([
+                                'amount'          => $price * 100,
+                                'currency'        => $currency_code,
+                                'expire_by'       => time() + (60 * 60 * 24),
+                                'reference_id'    => uniqid(),
+                                'description'     => $item_name,
+                                'customer'        => [
+                                    'name'    => $input['first_name'],
+                                    'email'   => $input['email'],
+                                    'contact' => $input['phone'],
                                 ],
+                                'notify'          => ['sms' => true, 'email' => true],
+                                'reminder_enable' => true,
+                                'notes'           => [
+                                    'keyword' => $keyword->uid,
+                                ],
+                                'callback_url'    => route('customer.keywords.payment_success', $keyword->uid),
+                                'callback_method' => 'get',
                             ]);
+
 
                             if (isset($link->id) && isset($link->short_url)) {
 
-                                Session::put('razorpay_order_id', $link->order_id);
+                                Session::put('razorpay_payment_link_reference_id', $link->reference_id);
 
                                 $keyword->update([
-                                    'transaction_id' => $link->order_id,
+                                    'transaction_id' => $link->reference_id,
                                 ]);
 
                                 return response()->json([
@@ -795,7 +895,7 @@
                         $post_data                 = [];
                         $post_data['store_id']     = $credentials->store_id;
                         $post_data['store_passwd'] = $credentials->store_passwd;
-                        $post_data['total_amount'] = $keyword->price;
+                        $post_data['total_amount'] = $price;
                         $post_data['currency']     = $keyword->currency->code;
                         $post_data['tran_id']      = $keyword->uid;
                         $post_data['success_url']  = route('customer.callback.sslcommerz.keywords', $keyword->uid);
@@ -820,11 +920,11 @@
                         $post_data['num_of_item']     = '1';
 
                         $post_data['cart']            = json_encode([
-                            ['product' => $item_name, 'amount' => $keyword->price],
+                            ['product' => $item_name, 'amount' => $price],
                         ]);
                         $post_data['product_name']    = $item_name;
                         $post_data['product_profile'] = 'non-physical-goods';
-                        $post_data['product_amount']  = $keyword->price;
+                        $post_data['product_amount']  = $price;
 
                         if ($credentials->environment == 'sandbox') {
                             $direct_api_url = 'https://sandbox.sslcommerz.com/gwprocess/v4/api.php';
@@ -879,7 +979,7 @@
                         $checkout->param('store_id', $credentials->store_id);
                         $checkout->param('signature_key', $credentials->signature_key);
                         $checkout->param('desc', $item_name);
-                        $checkout->param('amount', $keyword->price);
+                        $checkout->param('amount', $price);
                         $checkout->param('currency', $keyword->currency->code);
                         $checkout->param('tran_id', $keyword->uid);
                         $checkout->param('success_url', route('customer.callback.aamarpay.keywords', $keyword->uid));
@@ -905,7 +1005,7 @@
                         $checkout = new Flutterwave();
 
                         $checkout->param('public_key', $credentials->public_key);
-                        $checkout->param('amount', $keyword->price);
+                        $checkout->param('amount', $price);
                         $checkout->param('currency', $keyword->currency->code);
                         $checkout->param('tx_ref', $keyword->uid);
                         $checkout->param('redirect_url', route('customer.callback.flutterwave.keywords'));
@@ -928,7 +1028,7 @@
 
                         $companyToken        = $credentials->company_token;
                         $accountType         = $credentials->account_type;
-                        $paymentAmount       = $keyword->price;
+                        $paymentAmount       = $price;
                         $paymentCurrency     = $keyword->currency->code;
                         $reference           = uniqid();
                         $odate               = date('Y/m/d H:i');
@@ -1057,7 +1157,7 @@ POSTXML;
 
                         $parameters = [
                             'token'    => $credentials->api_key,
-                            'amount'   => $keyword->price,
+                            'amount'   => $price,
                             'identify' => $order_id,
                             'url'      => route('customer.keywords.payment_success', $keyword->uid),
                         ];
@@ -1076,7 +1176,7 @@ POSTXML;
                             'merchant_key' => $credentials->merchant_key,
                             'currency'     => $keyword->currency->code,
                             'order_id'     => str_random(10),
-                            'amount'       => $keyword->price,
+                            'amount'       => $price,
                             'payment_url'  => $credentials->payment_url,
                             'return_url'   => route('customer.keywords.payment_cancel', $keyword->uid),
                             'cancel_url'   => route('customer.keywords.payment_cancel', $keyword->uid),
@@ -1116,7 +1216,7 @@ POSTXML;
                             'apikey'                => $credentials->api_key,
                             'site_id'               => $credentials->site_id,
                             'transaction_id'        => $transaction_id,
-                            'amount'                => $keyword->price,
+                            'amount'                => $price,
                             'currency'              => $keyword->currency->code,
                             'description'           => $item_name,
                             'customer_name'         => $input['first_name'] . ' ' . $input['last_name'],
@@ -1215,11 +1315,22 @@ POSTXML;
                         Session::put('payment_method', $paymentMethod->type);
                         $order_id = str_random(10);
 
+                        $hash = strtoupper(
+                            md5(
+                                $credentials->merchant_id .
+                                $order_id .
+                                number_format($price, 2, '.', '') .
+                                $keyword->currency->code .
+                                strtoupper(md5($credentials->merchant_secret))
+                            )
+                        );
+
+
                         $checkout = new PayHereLK($credentials->environment);
 
                         $checkout->param('merchant_id', $credentials->merchant_id);
                         $checkout->param('items', $item_name);
-                        $checkout->param('amount', $keyword->price);
+                        $checkout->param('amount', $price);
                         $checkout->param('currency', $keyword->currency->code);
                         $checkout->param('order_id', $order_id);
                         $checkout->param('return_url', route('customer.keywords.payment_success', ['keyword' => $keyword->uid, 'payment_method' => $paymentMethod->type]));
@@ -1238,6 +1349,7 @@ POSTXML;
                         $checkout->param('city', $input['city']);
                         $checkout->param('country', $input['country']);
                         $checkout->param('phone', $input['phone']);
+                        $checkout->param('hash', $hash);
 
                         $checkout->gw_submit();
                         exit();
@@ -1249,7 +1361,7 @@ POSTXML;
                         $payment = $mollie->payments->create([
                             'amount'      => [
                                 'currency' => $keyword->currency->code,
-                                'value'    => number_format((float) $keyword->price, 2, '.', ''),
+                                'value'    => number_format((float) $price, 2, '.', ''),
                             ],
                             'description' => $item_name,
                             'redirectUrl' => route('customer.keywords.payment_success', $keyword->uid),
@@ -1285,12 +1397,12 @@ POSTXML;
                             ],
                             'order'   => [
                                 'key'   => $keyword->uid,
-                                'value' => floatval($keyword->price),
+                                'value' => floatval($price),
                                 'items' => [
                                     [
                                         'key'         => $keyword->uid,
                                         'description' => $item_name,
-                                        'value'       => floatval($keyword->price),
+                                        'value'       => floatval($price),
                                         'quantity'    => 1,
                                     ],
                                 ],
@@ -1340,7 +1452,7 @@ POSTXML;
                             'buyer_email'  => $input['email'],
                             'buyer_name'   => $input['first_name'] . ' ' . $input['last_name'],
                             'buyer_phone'  => $input['phone'],
-                            'amount'       => $keyword->price,
+                            'amount'       => $price,
                             'currency'     => $keyword->currency->code,
                             'redirect_url' => base64_encode(route('customer.keywords.payment_success', $keyword->uid)),
                             'cancel_url'   => base64_encode(route('customer.keywords.payment_cancel', $keyword->uid)),
@@ -1418,7 +1530,7 @@ POSTXML;
                         $paymentData = [
                             'user_id'     => Auth::user()->id,
                             'order_id'    => $order_id,
-                            'amount'      => $keyword->price,
+                            'amount'      => $price,
                             'currency'    => $keyword->currency->code,
                             'first_name'  => $input['first_name'],
                             'last_name'   => $input['last_name'],
@@ -1459,7 +1571,7 @@ POSTXML;
                         $payload = [
                             'MerchantId' => $credentials->merchant_id,
                             'ClientId'   => auth()->user()->id,
-                            'AmountUsd'  => $keyword->price,
+                            'AmountUsd'  => $price,
                             'Currency'   => $keyword->currency->code,
                             'BillingId'  => $billing_id,
                             'Email'      => $input['email'],
@@ -1520,14 +1632,14 @@ POSTXML;
                         $invoiceItems[] = [
                             'ItemName'  => $item_name,
                             'Quantity'  => '1', //Item's quantity
-                            'UnitPrice' => $keyword->price, //Price per item
+                            'UnitPrice' => $price, //Price per item
                         ];
 
                         $phone = MyFatoorah::getPhone($input['phone']);
 
                         $postFields = [
                             //Fill required data
-                            'InvoiceValue'       => $keyword->price,
+                            'InvoiceValue'       => $price,
                             'CustomerName'       => $input['first_name'] . ' ' . $input['last_name'],
                             'NotificationOption' => 'ALL', //'SMS', 'EML', or 'ALL'
                             //Fill optional data
@@ -1674,6 +1786,56 @@ POSTXML;
                                 ]);
                             }
                         }
+
+
+                    /*Version 3.13.0*/
+
+                    case PaymentMethods::TYPE_NOWPAYMENTS:
+
+                        $nowPayments = new NowPaymentsAPI($credentials->api_key);
+
+                        $params = [
+                            'price_amount'        => $totalAmount,
+                            'price_currency'      => $currency_code,
+                            'pay_currency'        => 'btc',
+                            'pay_amount'          => $totalAmount,
+                            'ipn_callback_url'    => route('customer.callback.nowpayments.ipn'),
+                            'order_id'            => $keyword->uid,
+                            'order_description'   => $item_name,
+                            'is_fixed_rate'       => true,
+                            'is_fee_paid_by_user' => false,
+                        ];
+
+
+                        $get_result = $nowPayments->createPayment($params);
+                        $response   = json_decode($get_result, true);
+
+
+                        if (is_array($response) && array_key_exists('status', $response) && ! $response['status']) {
+
+                            return response()->json([
+                                'status'  => 'error',
+                                'message' => $response['message'],
+                            ]);
+                        }
+
+
+                        if (is_array($response) && array_key_exists('pay_address', $response)) {
+                            return response()->json([
+                                'status'      => 'success',
+                                'pay_address' => $response['pay_address'],
+                                'valid_unit'  => Carbon::parse($response['valid_until'])->toDateTimeString(),
+                                'post_data'   => $totalAmount,
+                                'tax_amount'  => $taxAmount,
+                                'payment_id'  => $response['payment_id'],
+                                'data'        => $response,
+                            ]);
+                        }
+
+                        return response()->json([
+                            'status'  => 'error',
+                            'message' => $get_result,
+                        ]);
 
 
                     case PaymentMethods::TYPE_CASH:

@@ -1,57 +1,67 @@
 <?php
 
-namespace App\Repositories\Contracts;
+    namespace App\Repositories\Contracts;
 
-use Illuminate\Contracts\Auth\Authenticatable;
-
-/**
- * Interface AccountRepository.
- */
-interface AccountRepository extends BaseRepository
-{
-    /**
-     * @param  array  $input
-     *
-     * @return mixed
-     */
-    public function register(array $input);
-
+    use App\Models\User;
+    use Illuminate\Contracts\Auth\Authenticatable;
 
     /**
-     * @param $provider
-     * @param $data
-     *
-     * @return mixed
+     * Interface AccountRepository.
      */
-    public function findOrCreateSocial($provider, $data);
-
-    /**
-     * @param  Authenticatable  $user
-     * @param                                            $name
-     *
-     * @return bool
-     */
-    public function hasPermission(Authenticatable $user, $name): bool;
-
-    /**
-     * @param  array  $input
-     *
-     * @return mixed
-     */
-    public function update(array $input);
-
-    /**
-     * @return mixed
-     */
-    public function delete();
+    interface AccountRepository extends BaseRepository
+    {
+        /**
+         * @param array $input
+         *
+         * @return mixed
+         */
+        public function register(array $input);
 
 
-    /**
-     * @param  Authenticatable  $user
-     *
-     * @return mixed
-     */
-    public function redirectAfterLogin(Authenticatable $user);
+        /**
+         * @param $provider
+         * @param $data
+         *
+         * @return mixed
+         */
+        public function findOrCreateSocial($provider, $data);
 
-    public function payPayment(array $input);
-}
+        /**
+         * @param Authenticatable                            $user
+         * @param                                            $name
+         *
+         * @return bool
+         */
+        public function hasPermission(Authenticatable $user, $name): bool;
+
+        /**
+         * @param array $input
+         *
+         * @return mixed
+         */
+        public function update(array $input);
+
+        /**
+         * @return mixed
+         */
+        public function delete();
+
+
+        /**
+         * @param Authenticatable $user
+         *
+         * @return mixed
+         */
+        public function redirectAfterLogin(Authenticatable $user);
+
+        public function payPayment(array $input);
+
+
+        /**
+         * @param User $customer
+         *
+         * @return mixed
+         */
+        public function impersonate(User $customer);
+
+    }

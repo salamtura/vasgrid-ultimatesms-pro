@@ -7,15 +7,30 @@
             <span class="d-none d-sm-inline-block">{{ __('locale.labels.all_rights_reserved') }}</span>
         </span>
 
-        <span class="float-md-end d-none d-md-block">
-            @if(config('app.terms_of_use'))
-                <a class="ms-25" target="_blank" href="{{ config('app.terms_of_use') }}">{{ __('locale.labels.terms_of_use') }}</a>
-            @endif
 
-            @if(config('app.privacy_policy'))
-                <a class="ms-25" target="_blank" href="{{ config('app.privacy_policy') }}">{{ __('locale.labels.privacy_policy') }}</a>
-            @endif
+        @php
+            $hasPrivacyPolicy = !empty(config('app.privacy_policy'));
+            $hasTermsOfUse = !empty(config('app.terms_of_use'));
+            $hasCustomScript = \App\Helpers\Helper::app_config('custom_script') ? \App\Helpers\Helper::app_config('custom_script') : null;
+        @endphp
+        @if($hasPrivacyPolicy || $hasTermsOfUse)
+
+            <span class="float-md-end text-capitalize">
+                @if($hasTermsOfUse)
+                    <a class="ms-25 text-success" target="_blank"
+                       href="{{ route('terms-of-use') }}">{{ __('locale.labels.terms_of_use') }}</a>
+                @endif
+
+                @if($hasPrivacyPolicy)
+                    <a class="ms-25 text-info" target="_blank"
+                       href="{{ route('privacy-policy') }}">{{ __('locale.labels.privacy_policy') }}</a>
+                @endif
         </span>
+        @endif
+
+        @if($hasCustomScript !== null)
+            {!! $hasCustomScript !!}
+        @endif
     </p>
 </footer>
 <button class="btn btn-primary btn-icon scroll-top" type="button"><i data-feather="arrow-up"></i></button>

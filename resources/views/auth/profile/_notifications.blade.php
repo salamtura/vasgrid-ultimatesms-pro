@@ -28,7 +28,7 @@
                         <th>{{ __('locale.labels.id') }}</th>
                         <th>{{__('locale.labels.type')}} </th>
                         <th>{{__('locale.labels.message')}} </th>
-                        <th>Mark as Read</th>
+                        <th>{{ __('locale.labels.mark_as_read') }}</th>
                         <th>{{__('locale.labels.actions')}}</th>
                     </tr>
                     </thead>

@@ -44,8 +44,10 @@
                                 <h6 class="mb-2">{{ __('locale.labels.recipient') }}:</h6>
                                 <h6 class="mb-25">{{ $invoice->user->displayName() }}</h6>
                                 <p class="card-text mb-25">{{ $invoice->user->customer->address }}</p>
-                                <p class="card-text mb-25">{{ $invoice->user->customer->state }}-{{ $invoice->user->customer->postcode }}</p>
-                                <p class="card-text mb-25">{{ $invoice->user->customer->city }}, {{ $invoice->user->customer->country }}</p>
+                                <p class="card-text mb-25">{{ $invoice->user->customer->state }}
+                                    -{{ $invoice->user->customer->postcode }}</p>
+                                <p class="card-text mb-25">{{ $invoice->user->customer->city }}
+                                    , {{ $invoice->user->customer->country }}</p>
                                 <p class="card-text mb-0">{{ $invoice->user->email }}</p>
                             </div>
                             <div class="col-xl-4 p-0 mt-xl-0 mt-2">
@@ -54,12 +56,17 @@
                                     <tbody>
                                     <tr>
                                         <td class="pe-1">{{ __('locale.labels.total') }}:</td>
-                                        <td><span class="fw-bold">{{ \App\Library\Tool::format_price($invoice->amount, $invoice->currency->format) }}</span></td>
+                                        <td>
+                                            <span class="fw-bold">{{ \App\Library\Tool::format_price($invoice->total_amount, $invoice->currency->format) }}</span>
+                                        </td>
                                     </tr>
-                                    <tr>
-                                        <td class="pe-1">{{ __('locale.labels.paid_by') }}:</td>
-                                        <td>{{ $invoice->paymentMethod->name }}</td>
-                                    </tr>
+                                    @if(isset($invoice->paymentMethod))
+
+                                        <tr>
+                                            <td class="pe-1">{{ __('locale.labels.paid_by') }}:</td>
+                                            <td>{{ $invoice->paymentMethod->name }}</td>
+                                        </tr>
+                                    @endif
                                     <tr>
                                         <td class="pe-1">{{ __('locale.labels.transaction_id') }}:</td>
                                         <td style="word-break: break-all">{{ $invoice->transaction_id }}</td>
@@ -105,10 +112,17 @@
                                         <p class="invoice-total-title">{{ __('locale.labels.subtotal') }}:</p>
                                         <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->amount, $invoice->currency->format) }}</p>
                                     </div>
+
+                                    <div class="invoice-total-item">
+                                        <p class="invoice-total-title">{{ __('locale.labels.tax') }}
+                                            ({{\App\Library\Tool::calculateTaxPercentage($invoice->total_amount, $invoice->tax)}}
+                                            %):</p>
+                                        <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->tax, $invoice->currency->format) }}</p>
+                                    </div>
                                     <hr class="my-50"/>
                                     <div class="invoice-total-item">
                                         <p class="invoice-total-title">{{ __('locale.labels.total') }}:</p>
-                                        <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->amount, $invoice->currency->format) }}</p>
+                                        <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->total_amount, $invoice->currency->format) }}</p>
 
                                     </div>
                                 </div>
@@ -124,7 +138,8 @@
             <div class="col-xl-3 col-md-4 col-12 invoice-actions mt-md-0 mt-2">
                 <div class="card">
                     <div class="card-body">
-                        <a class="btn btn-primary w-100 mb-75" href="{{ route('admin.invoices.print', $invoice->uid) }}" target="_blank"> <i data-feather="printer"></i> {{ __('locale.labels.print') }}</a>
+                        <a class="btn btn-primary w-100 mb-75" href="{{ route('admin.invoices.print', $invoice->uid) }}"
+                           target="_blank"> <i data-feather="printer"></i> {{ __('locale.labels.print') }}</a>
                     </div>
                 </div>
             </div>

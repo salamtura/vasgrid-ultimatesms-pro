@@ -53,6 +53,7 @@
         const TYPE_0XPROCESSING    = '0xprocessing';
         const TYPE_MYFATOORAH      = 'myFatoorah';
         const TYPE_MAYA            = 'maya';
+        const TYPE_NOWPAYMENTS     = 'NowPayments';
 
         /**
          * The attributes that are mass assignable.

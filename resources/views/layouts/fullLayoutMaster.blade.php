@@ -1,9 +1,9 @@
 @isset($pageConfigs)
-{!! Helper::updatePageConfig($pageConfigs) !!}
+{!! \App\Helpers\Helper::updatePageConfig($pageConfigs) !!}
 @endisset
 
         <!DOCTYPE html>
-@php $configData = Helper::applClasses(); @endphp
+@php $configData = \App\Helpers\Helper::applClasses(); @endphp
 
 <html class="loading {{($configData['theme'] === 'light') ? '' : $configData['layoutTheme'] }}"
       lang="@if(Session::has('locale')){{Session::get('locale')}}@else{{config('app.locale')}}@endif"

@@ -25,7 +25,7 @@
                     @else
                         <tr>
                             <td> {{ \App\Library\Tool::customerDateTime($currentJob->created_at) }} </td>
-                            <td> {!! $currentJob->getStatus() !!} </td>
+                            <td> {!! strtoupper($currentJob->status) !!} </td>
                             <td>{{ strtoupper($progress['message']) }}</td>
                         </tr>
 

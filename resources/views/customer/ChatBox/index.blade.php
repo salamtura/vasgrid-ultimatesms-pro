@@ -57,6 +57,27 @@
             }
         }
 
+        /* Style the textarea to look like an input field */
+        textarea.message {
+            resize: none; /* Disable resizing */
+            overflow: hidden; /* Hide the scrollbar */
+            white-space: nowrap; /* Prevent wrapping to the next line */
+            height: 38px; /* Set a fixed height (same as most input fields) */
+            line-height: 1.5; /* Adjust line height for vertical alignment */
+            padding: 8px 12px; /* Match padding of input fields */
+            border: 1px solid #ced4da; /* Match border of input fields */
+            border-radius: 4px; /* Match border radius of input fields */
+            font-family: inherit; /* Use the same font as input fields */
+            font-size: 14px; /* Match font size of input fields */
+        }
+
+        /* Optional: Add focus styling to match input fields */
+        textarea.message:focus {
+            border-color: #80bdff; /* Match focus border color of input fields */
+            outline: 0; /* Remove default outline */
+            box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25); /* Match focus shadow of input fields */
+        }
+
     </style>
 
 @endsection
@@ -95,6 +116,7 @@
                             <i data-feather="menu" class="font-medium-5"></i>
                         </div>
                         <div class="avatar avatar-border user-profile-toggle m-0 me-1"></div>
+                        <span class="add-to-pin"> </span>
                     </div>
                     <div class="d-flex align-items-center">
 
@@ -122,8 +144,8 @@
             <!-- Submit Chat form -->
             <form class="chat-app-form" action="javascript:void(0);" onsubmit="enter_chat();">
                 <div class="input-group input-group-merge me-1 form-send-message">
-                    <input type="text" id="message" class="form-control message"
-                           placeholder="{{ __('locale.campaigns.type_your_message') }}"/>
+                    <textarea type="text" id="message" class="form-control message"
+                              placeholder="{{ __('locale.campaigns.type_your_message') }}"></textarea>
                 </div>
 
                 <div class=" me-1">
@@ -243,43 +265,85 @@
         });
 
 
-        $(".chat-users-list li").on("click", function () {
-            chatHistory.empty();
-            chatContainer.animate({scrollTop: chatContainer[0].scrollHeight}, 0)
+        $(document).ready(function () {
+            // Cache chat container elements
+            const chatHistory = $('.chat_history');
+            const chatContainer = $('.user-chats .chats');
 
-            const chat_id = $(this).data('id');
+            // Use event delegation to bind click events to dynamically loaded users
+            $("#users-list").on("click", ".chat-users-list li, .chat-users-list-pinned li", function () {
+                chatHistory.empty();  // Clear previous chat messages
+                chatContainer.animate({scrollTop: chatContainer[0].scrollHeight}, 0);  // Scroll to the bottom initially
 
-            $.post(
-                `{{ url('/chat-box')}}/${chat_id}/messages`,
-                {_token: "{{csrf_token()}}"}
-            )
-                .done(function (response) {
-                    let details = `<input type="hidden" value="${chat_id}" name="chat_id" class="chat_id">`;
+                $(this).find('.notification_count').remove();
 
-                    const cwData = JSON.parse(response.data);
+                const chat_id = $(this).data('id');  // Get the clicked chat ID
 
-                    cwData.forEach((sms) => {
-                        let media_url = '';
-                        if (sms.media_url !== null) {
-                            let fileType = isImageOrVideo(sms.media_url);
-                            if (fileType === 'video') {
-                                media_url = `<p><video src="${sms.media_url}" controls>Your browser does not support the video tag. <video/></p>`;
-                            } else if (fileType === 'audio') {
-                                media_url = `<p><audio src="${sms.media_url}" controls>Your browser does not support the audio element. </audio></p>`;
-                            } else {
-                                media_url = `<p><img src="${sms.media_url}" alt=""/></p>`;
+                $(".chat-users-list li, .chat-users-list-pinned li").removeClass("active");
+                $(this).addClass("active");
+
+                // Fetch messages via POST request
+                $.post(
+                    `{{ url('/chat-box')}}/${chat_id}/messages`,
+                    {_token: "{{ csrf_token() }}"}
+                )
+                    .done(function (response) {
+
+
+                        let details = `<input type="hidden" value="${chat_id}" name="chat_id" class="chat_id">`,
+                            addToPin = $('.add-to-pin');
+
+                        // Parse the response data
+                        const cwData = JSON.parse(response.data);
+
+
+                        if (response.pinned === 1) {
+                            addToPin.attr('title', '{{ __('locale.labels.unpin') }}');
+
+                            addToPin.tooltip('dispose').tooltip();
+
+
+                            // Find the <i> element and change the data-feather attribute to 'delete'
+                            addToPin.find('svg').remove();  // Remove the old <i> element
+                            addToPin.append('<i data-feather="delete" class="cursor-pointer font-medium-2 mx-1 text-danger"></i>');
+
+                            // Re-initialize Feather icons to update
+                            feather.replace();
+                        } else {
+                            addToPin.attr('title', '{{ __('locale.labels.pin') }}');
+
+                            addToPin.tooltip('dispose').tooltip();
+
+                            // Find the <i> element and change the data-feather attribute to 'edit-2'
+                            addToPin.find('svg').remove();  // Remove the old <i> element
+                            addToPin.append('<i data-feather="edit-2" class="cursor-pointer font-medium-2 mx-1 text-info"></i>');
+
+                            // Re-initialize Feather icons to update
+                            feather.replace();
+                        }
+
+
+                        // Loop through messages and render them
+                        cwData.forEach((sms) => {
+                            let media_url = '';
+                            if (sms.media_url !== null) {
+                                let fileType = isImageOrVideo(sms.media_url);
+                                if (fileType === 'video') {
+                                    media_url = `<p><video src="${sms.media_url}" controls>Your browser does not support the video tag.</video></p>`;
+                                } else if (fileType === 'audio') {
+                                    media_url = `<p><audio src="${sms.media_url}" controls>Your browser does not support the audio element.</audio></p>`;
+                                } else {
+                                    media_url = `<p><img src="${sms.media_url}" alt="media" /></p>`;
+                                }
                             }
-                        }
 
-                        let message = '';
-                        if (sms.message !== null) {
-                            message = `<p>${sms.message}</p>`;
-                        }
+                            let message = sms.message ? `<p>${sms.message}</p>` : '';
 
-                        const chatHtml = `<div class="chat ${sms.send_by === 'to' ? 'chat-left' : ''}">
+                            const chatHtml = `
+                <div class="chat ${sms.direction === 'incoming' ? 'chat-left' : ''}">
                     <div class="chat-avatar">
                         <span class="avatar box-shadow-1 cursor-pointer">
-                            <img src="{{asset('images/profile/profile.jpg')}}" alt="avatar" height="36" width="36"/>
+                            <img src="{{ asset('images/profile/profile.jpg') }}" alt="avatar" height="36" width="36" />
                         </span>
                     </div>
                     <div class="chat-body">
@@ -291,40 +355,52 @@
                     </div>
                 </div>`;
 
-                        details += chatHtml;
-                    });
+                            details += chatHtml;
+                        });
 
-                    chatHistory.append(details);
-                    chatContainer.animate({scrollTop: chatContainer[0].scrollHeight}, 400)
-                })
-                .fail(function (xhr, status, error) {
-                    console.log(error);
-                });
+                        // Append the chat messages to the chat history
+                        chatHistory.append(details);
+                        chatContainer.animate({scrollTop: chatContainer[0].scrollHeight}, 400);  // Scroll to bottom of chat after loading
+
+                        // Show the active chat area
+                        $('.start-chat-area').addClass('d-none');  // Hide the initial "Start chat" screen
+                        $('.active-chat').removeClass('d-none');   // Show the chat area
+                        $('.counter').hide();
+
+                    })
+                    .fail(function (xhr, status, error) {
+                        console.error("Error loading messages:", error);
+                    });
+            });
         });
 
 
         function isImageOrVideo(url) {
-            const ext = url.substr(url.lastIndexOf('.') + 1);
-            const imageExts = ['jpg', 'jpeg', 'gif', 'png'];
-            const videoExts = ['mp4', 'avi', 'mov', 'wmv'];
-            const audioExts = ['ogg', 'mp3'];
+            const videoExtensions = ['mp4', 'avi', 'mkv', 'webm'];
+            const audioExtensions = ['mp3', 'wav', 'ogg'];
+            const imageExtensions = ['jpg', 'jpeg', 'png', 'gif'];
 
-            if (imageExts.indexOf(ext.toLowerCase()) !== -1) {
-                return 'image';
-            } else if (videoExts.indexOf(ext.toLowerCase()) !== -1) {
+            const extension = url.split('.').pop().toLowerCase();
+
+            if (videoExtensions.includes(extension)) {
                 return 'video';
-            } else if (audioExts.indexOf(ext.toLowerCase()) !== -1) {
+            } else if (audioExtensions.includes(extension)) {
                 return 'audio';
-            } else {
-                return false;
+            } else if (imageExtensions.includes(extension)) {
+                return 'image';
             }
+            return 'unknown';
         }
+
 
         // Add message to chat
         function enter_chat() {
             let message = $(".message"),
                 chatBoxId = $(".chat_id").val(),
                 messageValue = message.val();
+
+            $(".send").attr('disabled', true);
+
 
             $.ajax({
                 url: "{{ url('/chat-box')}}" + '/' + chatBoxId + '/reply',
@@ -334,6 +410,8 @@
                     _token: "{{csrf_token()}}"
                 },
                 success: function (response) {
+
+                    $(".send").attr('disabled', false);
 
                     if (response.status === 'success') {
                         toastr['success'](response.message, 'Success!!', {
@@ -370,6 +448,9 @@
                     }
                 },
                 error: function (reject) {
+
+                    $(".send").attr('disabled', false);
+
                     if (reject.status === 422) {
                         let errors = reject.responseJSON.errors;
                         $.each(errors, function (key, value) {
@@ -549,6 +630,81 @@
 
         })
 
+        $(".add-to-pin").on('click', function (event) {
+            event.preventDefault();
+            let sms_id = $(".chat_id").val();
+
+            Swal.fire({
+                title: "{{ __('locale.labels.are_you_sure') }}",
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: "{{ __('locale.labels.yes') }}",
+                customClass: {
+                    confirmButton: 'btn btn-primary',
+                    cancelButton: 'btn btn-outline-danger ms-1'
+                },
+                buttonsStyling: false,
+            }).then(function (result) {
+                if (result.value) {
+                    $.ajax({
+                        url: "{{ url('/chat-box')}}" + '/' + sms_id + '/pin',
+                        type: "POST",
+                        data: {
+                            _token: "{{csrf_token()}}"
+                        },
+                        success: function (response) {
+
+                            if (response.status === 'success') {
+                                toastr['success'](response.message, '{{__('locale.labels.success')}}!!', {
+                                    closeButton: true,
+                                    positionClass: 'toast-top-right',
+                                    progressBar: true,
+                                    newestOnTop: true,
+                                    rtl: isRtl
+                                });
+
+                                setTimeout(function () {
+                                    window.location.reload(); // then reload the page.(3)
+                                }, 1000);
+
+                            } else {
+                                toastr['warning'](response.message, '{{ __('locale.labels.warning') }}!', {
+                                    closeButton: true,
+                                    positionClass: 'toast-top-right',
+                                    progressBar: true,
+                                    newestOnTop: true,
+                                    rtl: isRtl
+                                });
+                            }
+                        },
+                        error: function (reject) {
+                            if (reject.status === 422) {
+                                let errors = reject.responseJSON.errors;
+                                $.each(errors, function (key, value) {
+                                    toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
+                                        closeButton: true,
+                                        positionClass: 'toast-top-right',
+                                        progressBar: true,
+                                        newestOnTop: true,
+                                        rtl: isRtl
+                                    });
+                                });
+                            } else {
+                                toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                                    closeButton: true,
+                                    positionClass: 'toast-top-right',
+                                    progressBar: true,
+                                    newestOnTop: true,
+                                    rtl: isRtl
+                                });
+                            }
+                        }
+                    });
+                }
+            })
+
+        })
+
         @if(config('broadcasting.connections.pusher.app_id'))
         let activeChatID = $('.chat-users-list li.active').attr('data-id');
 
@@ -601,7 +757,7 @@
                         message = `<p>${sms.message}</p>`;
                     }
 
-                    if (sms.send_by === 'to') {
+                    if (sms.direction === 'incoming') {
                         details += `<div class="chat chat-left">
                         <div class="chat-avatar">
                           <a class="avatar m-0" href="#">
@@ -644,6 +800,95 @@
             });
         });
         @endif
+
+
+        $(document).ready(function () {
+            let page = 1;
+            let filter = 'recents';  // Default filter
+            let search = '';     // Default search value
+
+            // Function to load chat users
+            function loadChatUsers(page, filter, search, append = false) {
+                $.ajax({
+                    url: "{{ url('/chat-box/load') }}" + `?page=${page}&filter=${filter}&search=${search}`,
+                    type: 'GET',
+                    beforeSend: function () {
+                        $('#loader').show();  // Show the loader before the request
+                    },
+                    success: function (response) {
+                        $('#loader').hide();  // Hide the loader after data is loaded
+                        if (append) {
+                            $('.chat-users-list').append(response); // Append new data
+                        } else {
+                            $('.chat-users-list').html(response);   // Replace data
+                        }
+
+                        feather.replace();
+
+                    },
+                    error: function () {
+                        $('#loader').hide();  // Hide loader in case of error
+                        toastr['warning']('{{ __('locale.exceptions.something_went_wrong') }}', "{{ __('locale.labels.attention') }}", {
+                            closeButton: true,
+                            positionClass: 'toast-top-right',
+                            progressBar: true,
+                            newestOnTop: true,
+                            rtl: isRtl
+                        });
+                    }
+                });
+            }
+
+            // Initial load
+            loadChatUsers(page, filter, search);
+
+// Add debounce function to delay the search request
+            function debounce(func, delay) {
+                let timeout;
+                return function (...args) {
+                    clearTimeout(timeout);
+                    timeout = setTimeout(() => func.apply(this, args), delay);
+                };
+            }
+
+// Filter data by tab
+            $('.tab-button').on('click', function () {
+                // Change the color of the clicked button to primary and reset others
+                $('.tab-button').removeClass('btn-primary').addClass('btn-outline-primary');
+                $(this).removeClass('btn-outline-primary').addClass('btn-primary');
+
+                // Get filter value and reset page
+                page = 1;
+                filter = $(this).data('filter');
+                loadChatUsers(page, filter, search);
+            });
+
+// Load more data when "Load More" button is clicked
+            $('#load-more').on('click', function () {
+                page += 1;  // Increment page number
+                loadChatUsers(page, filter, search, true);  // Append new data
+            });
+
+// Search functionality with debounce
+            $('#chat-search').on('keyup', debounce(function () {
+                search = $(this).val();  // Get search value
+                page = 1;  // Reset page to 1
+                loadChatUsers(page, filter, search);
+            }, 500));  // Delay of 500ms
+
+        });
+
+
+        $('#users-list').on('scroll', function (e) {
+            e.preventDefault();
+            let div = $(this).get(0);
+            if (div.scrollTop + div.clientHeight >= div.scrollHeight) {
+                // do the lazy loading here
+                $('#load-more').trigger('click');
+            }
+        });
+
+
     </script>
 @endsection
 

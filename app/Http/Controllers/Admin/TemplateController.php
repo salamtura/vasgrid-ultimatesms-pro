@@ -6,6 +6,7 @@
     use App\Http\Controllers\Controller;
     use App\Http\Requests\Templates\StoreTemplate;
     use App\Http\Requests\Templates\UpdateTemplate;
+    use App\Library\Tool;
     use App\Models\Senderid;
     use App\Models\Templates;
     use App\Models\TemplateTags;
@@ -135,6 +136,7 @@
                     $nestedData['name']          = $template->name;
                     $nestedData['message']       = $message;
                     $nestedData['avatar']        = route('admin.customers.avatar', $template->user->uid);
+                    $nestedData['created_at']    = __('locale.labels.created_at') . ': ' . Tool::formatDateTime($template->created_at);
                     $nestedData['email']         = $template->user->email;
                     $nestedData['user_id']       = $user_id;
                     $nestedData['status']        = "<div class='form-check form-switch form-check-primary'>

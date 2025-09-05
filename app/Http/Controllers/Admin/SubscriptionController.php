@@ -131,9 +131,9 @@
                     $customer_profile = route('admin.customers.show', $subscription->user->uid);
 
                     if ($subscription->start_at) {
-                        $subscribed_on = Tool::dateTime($subscription->start_at)->format('M d, Y');
+                        $subscribed_on = Tool::formatDateTime($subscription->start_at);
                     } else {
-                        $subscribed_on = Tool::dateTime($subscription->created_at)->format('M d, Y');
+                        $subscribed_on = Tool::formatDateTime($subscription->created_at);
                     }
 
                     if ($subscription->isEnded()) {

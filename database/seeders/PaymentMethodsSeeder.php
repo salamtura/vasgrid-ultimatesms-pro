@@ -128,8 +128,8 @@
                     'name'    => 'Razorpay',
                     'type'    => 'razorpay',
                     'options' => json_encode([
-                        'key_id'      => 'key_id',
-                        'key_secret'  => 'key_secret',
+                        'key_id'      => 'rzp_test_ua7FZgbOf7TjBY',
+                        'key_secret'  => '2db2qvRECfols03sc3aquZnU',
                         'environment' => 'sandbox',
                     ]),
                     'status'  => false,
@@ -286,6 +286,18 @@
                     ]),
                     'status'  => false,
                 ],
+
+//                [
+//                    'name'    => 'LIQPAY',
+//                    'type'    => 'liqpay',
+//                    'options' => json_encode([
+//                        'payment_url' => 'https://www.liqpay.ua/api/3/checkout',
+//                        'public_key'  => 'sandbox_i18876804567',
+//                        'private_key' => 'sandbox_6CEn9dq2KPREzI5msrFIv09ATDen1TAd3L',
+//                    ]),
+//                    'status'  => false,
+//                ],
+
                 [
                     'name'    => 'PayTech',
                     'type'    => PaymentMethods::TYPE_PAYTECH,
@@ -310,6 +322,53 @@
                     ]),
                     'status'  => false,
                 ],
+
+//                [
+//                    'name'    => PaymentMethods::TYPE_0XPROCESSING,
+//                    'type'    => PaymentMethods::TYPE_0XPROCESSING,
+//                    'options' => json_encode([
+//                        'merchant_id' => 'merchant id',
+//                        'api_key'     => 'api key',
+//                        'environment' => 'sandbox',
+//                    ]),
+//                    'status'  => false,
+//                ],
+
+//                [
+//                    'name'    => PaymentMethods::TYPE_MYFATOORAH,
+//                    'type'    => PaymentMethods::TYPE_MYFATOORAH,
+//                    'options' => json_encode([
+//                        'api_token'        => 'rLtt6JWvbUHDDhsZnfpAhpYk4dxYDQkbcPTyGaKp2TYqQgG7FGZ5Th_WD53Oq8Ebz6A53njUoo1w3pjU1D4vs_ZMqFiz_j0urb_BH9Oq9VZoKFoJEDAbRZepGcQanImyYrry7Kt6MnMdgfG5jn4HngWoRdKduNNyP4kzcp3mRv7x00ahkm9LAK7ZRieg7k1PDAnBIOG3EyVSJ5kK4WLMvYr7sCwHbHcu4A5WwelxYK0GMJy37bNAarSJDFQsJ2ZvJjvMDmfWwDVFEVe_5tOomfVNt6bOg9mexbGjMrnHBnKnZR1vQbBtQieDlQepzTZMuQrSuKn-t5XZM7V6fCW7oP-uXGX-sMOajeX65JOf6XVpk29DP6ro8WTAflCDANC193yof8-f5_EYY-3hXhJj7RBXmizDpneEQDSaSz5sFk0sV5qPcARJ9zGG73vuGFyenjPPmtDtXtpx35A-BVcOSBYVIWe9kndG3nclfefjKEuZ3m4jL9Gg1h2JBvmXSMYiZtp9MR5I6pvbvylU_PP5xJFSjVTIz7IQSjcVGO41npnwIxRXNRxFOdIUHn0tjQ-7LwvEcTXyPsHXcMD8WtgBh-wxR8aKX7WPSsT1O8d8reb2aR7K3rkV3K82K_0OgawImEpwSvp9MNKynEAJQS6ZHe_J_l77652xwPNxMRTMASk1ZsJL',
+//                        'country_iso_code' => 'KWT',
+//                        'environment'      => 'sandbox',
+//                    ]),
+//                    'status'  => false,
+//                ],
+
+//                [
+//                    'name'    => PaymentMethods::TYPE_MAYA,
+//                    'type'    => PaymentMethods::TYPE_MAYA,
+//                    'options' => json_encode([
+//                        'public_key'  => 'Public Key',
+//                        'secret_key'  => 'Secret Key',
+//                        'environment' => 'sandbox',
+//                    ]),
+//                    'status'  => false,
+//                ],
+
+
+//                [
+//                    'name'    => PaymentMethods::TYPE_NOWPAYMENTS,
+//                    'type'    => PaymentMethods::TYPE_NOWPAYMENTS,
+//                    'options' => json_encode([
+//                        'payment_url'    => 'https://api.nowpayments.io/v1/',
+//                        'api_key'        => 'F6ZXWAY-2K7MQ6K-G0GWJH8-AK3RT1K',
+//                        'public_key'     => '908f2f2b-eda0-4210-a1b3-9d8c1b0bcfc7',
+//                        'ipn_secret_key' => 'lnbcIgz7iA/cOjh/K6mqn5lz+JfO0Kjj',
+//                    ]),
+//                    'status'  => false,
+//                ],
+
 
                 [
                     'name'    => 'Offline Payment',

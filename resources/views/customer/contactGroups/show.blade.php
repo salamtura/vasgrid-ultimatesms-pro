@@ -23,6 +23,10 @@
             border-radius: 0 4px 4px 0;
             min-height: 2.75rem !important;
         }
+
+        .input-group > div.position-relative {
+            flex-grow: 1;
+        }
     </style>
 
 @endsection
@@ -34,7 +38,6 @@
             <div class="col-12">
 
                 <ul class="nav nav-pills mb-2 text-uppercase" role="tablist">
-
 
                     {{-- contact --}}
                     @can('view_contact')
@@ -288,17 +291,26 @@
 
             // Basic Select2 select
             $(".select2").each(function () {
-                let $this = $(this);
-                $this.wrap("<div class=\"position-relative\"></div>");
+                let $this = $(this),
+                    $placeholder = "{{ __('locale.labels.select_one') }}",
+                    $allowClear = false;
+                if ($this.prop("multiple")) {
+                    $placeholder = "{{ __('locale.labels.select_one_or_multiple') }}";
+                    $allowClear = true;
+                }
+
+                $this.wrap('<div class="position-relative"></div>')
                 $this.select2({
                     // the following code is used to disable x-scrollbar when click in select input and
                     // take 100% width in responsive also
                     dropdownAutoWidth: true,
-                    width: "100%",
-                    dropdownParent: $this.parent()
+                    width: '100%',
+                    dropdownParent: $this.parent(),
+                    placeholder: $placeholder,
+                    allowClear: $allowClear
                 });
             });
-
+            $('.select2-search__field').width('100%')
 
             let $get_msg = $("#text_message"),
                 merge_state = $("#available_tag");
@@ -474,8 +486,7 @@
                         title: '{{ __('locale.labels.actions') }}',
                         orderable: false,
                         render: function (data, type, full) {
-                            return (
-                                "<a href=\"" + full["conversion"] + "\" class=\"text-info me-1\" data-bs-toggle=\"tooltip\" data-bs-placement=\"top\" title=\"" + full["conversion_label"] + "\">" +
+                            let $actions = "<a href=\"" + full["conversion"] + "\" class=\"text-info me-1\" data-bs-toggle=\"tooltip\" data-bs-placement=\"top\" title=\"" + full["conversion_label"] + "\">" +
                                 feather.icons["message-square"].toSvg({class: "font-medium-4"}) +
                                 "</a>" +
                                 "<a href=\"" + full["send_sms"] + "\" class=\"text-success me-1\" data-bs-toggle=\"tooltip\" data-bs-placement=\"top\" title=\"" + full["send_sms_label"] + "\">" +
@@ -483,10 +494,16 @@
                                 "</a>" +
                                 "<a href=\"" + full["show"] + "\" class=\"text-primary me-1\" data-bs-toggle=\"tooltip\" data-bs-placement=\"top\" title=\"" + full["show_label"] + "\">" +
                                 feather.icons["edit"].toSvg({class: "font-medium-4"}) +
-                                "</a>" +
-                                "<span class=\"action-delete text-danger cursor-pointer\" data-bs-toggle=\"tooltip\" data-bs-placement=\"top\" title=\"" + full["delete"] + "\"  data-id=" + full["uid"] + ">" +
-                                feather.icons["trash"].toSvg({class: "font-medium-4"}) +
-                                "</span>"
+                                "</a>";
+
+
+                            if (full['can_delete']) {
+                                $actions += "<span class=\"action-delete text-danger cursor-pointer\" data-bs-toggle=\"tooltip\" data-bs-placement=\"top\" title=\"" + full["delete"] + "\"  data-id=" + full["uid"] + ">" +
+                                    feather.icons["trash"].toSvg({class: "font-medium-4"}) +
+                                    "</span>"
+                            }
+                            return (
+                                $actions
                             );
                         }
                     }
@@ -556,28 +573,6 @@
                 displayLength: 10
             });
 
-
-            document.querySelectorAll('a.toggle-vis').forEach((el) => {
-                el.addEventListener('click', function (e) {
-                    e.preventDefault();
-
-                    let columnIdx = e.target.getAttribute('data-column');
-                    let column = dataListView.column(columnIdx);
-
-                    // Toggle the visibility
-                    column.visible(!column.visible());
-
-                    // Toggle the data-feather icon
-                    let icon = e.target.querySelector('.toggle-icon');
-                    if (column.visible()) {
-                        icon.setAttribute('data-feather', 'eye');
-                    } else {
-                        icon.setAttribute('data-feather', 'eye-off');
-                    }
-                    feather.replace(); // Refresh Feather icons if using Feather Icons library
-
-                });
-            });
 
             $(".opt-in-keywords").DataTable({
                 "processing": true,
@@ -933,6 +928,7 @@
                     html: html,
                     didOpen: function () {
                         $("#my-select2").select2({
+                            dropdownAutoWidth: true,
                             width: "100%"
                         });
                     },
@@ -1022,6 +1018,7 @@
                     html: html,
                     didOpen: function () {
                         $("#my-select2").select2({
+                            dropdownAutoWidth: true,
                             width: "100%"
                         });
                     },
@@ -1486,6 +1483,91 @@
             $("tr[parent=\"" + $(this).parents("tr").attr("rel") + "\"]").remove();
             $(this).parents("tr").remove();
         });
+
+        let includePhone = $('#include_phone'),
+            contactFields = $('#contact_fields'),
+            selectAllButtons = $('#select-all-btn');
+
+        // Update tag while typing label
+        $(document).on('input', 'input[name^="fields"][name$="[label]"]', function () {
+            const labelValue = $(this).val().toUpperCase();
+            const namePrefix = $(this).attr('name').replace('[label]', '');
+            $('input[name="' + namePrefix + '[tag]"]').val(labelValue);
+        });
+
+        $('#export-contact').on('click', function () {
+            $('#exportContactModal').modal("show");
+        });
+
+        togglePhoneOption();
+
+        includePhone.on('change', togglePhoneOption);
+
+        selectAllButtons.on('click', function () {
+            toggleSelectAll(contactFields, selectAllButtons)
+        });
+
+        contactFields.on('change', function () {
+            let selectedValues = contactFields.val();
+            selectAllButtons.html('<i data-feather="check-square"></i> {{__('locale.labels.select_all')}}');
+
+            if (contactFields.find('option:selected').length === contactFields.find('option').length) {
+                selectAllButtons.html('<i data-feather="square"></i> {{__('locale.labels.unselect_all')}}');
+            }
+            feather.replace();
+
+            if (selectedValues.includes('PHONE')) {
+                includePhone.prop('checked', true)
+            } else {
+                includePhone.prop('checked', false)
+            }
+        });
+
+        function toggleSelectAll(select2Element, buttonElement) {
+            // Check if all options are selected
+            const allSelected = $(select2Element).find('option:selected').length === $(select2Element).find('option').length;
+            if (allSelected) {
+                // Unselect all options
+                $(select2Element).val([]);
+
+                // uncheck 'include phone' checkbox
+                includePhone.prop('checked', false)
+                $(buttonElement).html('<i data-feather="check-square"></i> {{__('locale.labels.select_all')}}');
+                feather.replace();
+            } else {
+                // Select all options
+                togglePhoneOption()
+                $(select2Element).val($(select2Element).find('option').map(function () {
+                    return this.value;
+                }).get());
+
+                // check 'include phone' checkbox
+                includePhone.prop('checked', true)
+                $(buttonElement).html('<i data-feather="square"></i> {{__('locale.labels.unselect_all')}}');
+                feather.replace();
+            }
+            // Trigger change event to update Select2
+            $(select2Element).trigger('change');
+        }
+
+        function togglePhoneOption() {
+            if (includePhone.is(':checked')) {
+                contactFields.val(function (i, values) {
+                    // Add "PHONE" to the selected values if it's not already selected
+                    if (!values.includes('PHONE')) {
+                        values.push('PHONE');
+                    }
+                    return values;
+                }).trigger('change');
+            } else {
+                contactFields.val(function (i, values) {
+                    // Remove "PHONE" from the selected values if the checkbox is unchecked
+                    return values.filter(function (value) {
+                        return value !== 'PHONE';
+                    });
+                }).trigger('change');
+            }
+        }
 
     </script>
 @endsection

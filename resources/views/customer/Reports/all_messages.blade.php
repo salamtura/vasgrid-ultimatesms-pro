@@ -28,7 +28,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->delivered_count }}</h2>
-                            <p class="card-text">Delivered</p>
+                            <p class="card-text">{{  __('locale.labels.delivered') }}</p>
                         </div>
 
                         <div class="avatar bg-light-success p-50 m-0">
@@ -45,7 +45,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->enroute_count }}</h2>
-                            <p class="card-text">Enroute</p>
+                            <p class="card-text">{{  __('locale.labels.enroute') }}</p>
                         </div>
 
                         <div class="avatar bg-light-primary p-50 m-0">
@@ -62,7 +62,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->expired_count }}</h2>
-                            <p class="card-text">Expired</p>
+                            <p class="card-text">{{  __('locale.labels.expired') }}</p>
                         </div>
 
                         <div class="avatar bg-light-warning p-50 m-0">
@@ -80,7 +80,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->undelivered_count }}</h2>
-                            <p class="card-text">Undelivered</p>
+                            <p class="card-text">{{  __('locale.labels.undelivered') }}</p>
                         </div>
 
                         <div class="avatar bg-light-danger p-50 m-0">
@@ -101,7 +101,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->rejected_count }}</h2>
-                            <p class="card-text">Rejected</p>
+                            <p class="card-text">{{  __('locale.labels.rejected') }}</p>
                         </div>
 
                         <div class="avatar bg-light-danger p-50 m-0">
@@ -118,7 +118,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->accepted_count }}</h2>
-                            <p class="card-text">Accepted</p>
+                            <p class="card-text">{{  __('locale.labels.accepted') }}</p>
                         </div>
 
                         <div class="avatar bg-light-primary p-50 m-0">
@@ -135,7 +135,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->skipped_count }}</h2>
-                            <p class="card-text">Skipped</p>
+                            <p class="card-text">{{  __('locale.labels.skipped') }}</p>
                         </div>
 
                         <div class="avatar bg-light-warning p-50 m-0">
@@ -153,7 +153,7 @@
                     <div class="card-header">
                         <div>
                             <h2 class="fw-bolder mb-0">{{ $reportStatusCounts->failed_count }}</h2>
-                            <p class="card-text">Failed</p>
+                            <p class="card-text">{{  __('locale.labels.failed') }}</p>
                         </div>
 
                         <div class="avatar bg-light-danger p-50 m-0">
@@ -216,7 +216,7 @@
                                                 <label for="start-date-picker"
                                                        class="form-label">{{ __('locale.labels.start_time') }}:</label>
                                                 <input type="text" id="start-date-picker" name="start_date"
-                                                       class="form-control date_picker" placeholder="YYYY-MM-DD"/>
+                                                       class="form-control date_picker" placeholder="YYYY-MM-DD" />
                                             </div>
                                         </div>
 
@@ -225,7 +225,7 @@
                                                 <label for="start-time-picker" class="form-label"></label>
                                                 <input type="text" id="start-time-picker"
                                                        class="form-control time_picker text-left" name="start_time"
-                                                       placeholder="HH:MM"/>
+                                                       placeholder="HH:MM" />
                                             </div>
                                         </div>
 
@@ -238,7 +238,7 @@
                                                 <label for="end-date-picker"
                                                        class="form-label">{{ __('locale.labels.end_time') }}:</label>
                                                 <input type="text" id="end-date-picker" name="end_date"
-                                                       class="form-control date_picker" placeholder="YYYY-MM-DD"/>
+                                                       class="form-control date_picker" placeholder="YYYY-MM-DD" />
                                             </div>
                                         </div>
 
@@ -247,7 +247,7 @@
                                                 <label for="end-time-picker" class="form-label"></label>
                                                 <input type="text" id="end-time-picker"
                                                        class="form-control time_picker text-left" name="end_time"
-                                                       placeholder="HH:MM"/>
+                                                       placeholder="HH:MM" />
                                             </div>
                                         </div>
 
@@ -259,8 +259,8 @@
                                             : </label>
                                         <select class="form-select" name="direction">
                                             <option value="0">{{ __('locale.labels.select_one') }}</option>
-                                            <option value="from">{{ __('locale.labels.outgoing') }}</option>
-                                            <option value="to">{{ __('locale.labels.incoming') }}</option>
+                                            <option value="outgoing">{{ __('locale.labels.outgoing') }}</option>
+                                            <option value="incoming">{{ __('locale.labels.incoming') }}</option>
                                             <option value="api">{{ __('locale.labels.api') }}</option>
                                         </select>
                                     </div>
@@ -346,7 +346,7 @@
                                     <div class="mb-1">
                                         <label></label>
                                         <input type="text" name="dateRange" class="form-control flat-picker"
-                                               placeholder="YYYY-MM-DD" id="date-range"/>
+                                               placeholder="YYYY-MM-DD" id="date-range" />
                                     </div>
 
 
@@ -355,8 +355,8 @@
                                             : </label>
                                         <select class="form-select" name="direction" id="direction">
                                             <option value="0">{{ __('locale.labels.select_one') }}</option>
-                                            <option value="from">{{ __('locale.labels.outgoing') }}</option>
-                                            <option value="to">{{ __('locale.labels.incoming') }}</option>
+                                            <option value="outgoing">{{ __('locale.labels.outgoing') }}</option>
+                                            <option value="incoming">{{ __('locale.labels.incoming') }}</option>
                                             <option value="api">{{ __('locale.labels.api') }}</option>
                                         </select>
                                     </div>
@@ -477,317 +477,323 @@
 @section('page-script')
     {{-- Page js files --}}
     <script>
-        $(document).ready(function () {
-            "use strict"
+      $(document).ready(function() {
+        "use strict";
 
-            let datePicker = $('.date_picker'),
-                processingLoader = $('#processingLoader'),
-                timePicker = $('.time_picker');
+        let datePicker = $(".date_picker"),
+          processingLoader = $("#processingLoader"),
+          timePicker = $(".time_picker");
 
-            if (datePicker.length) {
-                datePicker.flatpickr({
-                    maxDate: "today",
-                    dateFormat: "Y-m-d",
-                });
-            }
+        if (datePicker.length) {
+          datePicker.flatpickr({
+            maxDate: "today",
+            dateFormat: "Y-m-d"
+          });
+        }
 
-            if (timePicker.length) {
-                timePicker.flatpickr({
-                    enableTime: true,
-                    noCalendar: true,
-                    dateFormat: "H:i",
-                });
-            }
+        if (timePicker.length) {
+          timePicker.flatpickr({
+            enableTime: true,
+            noCalendar: true,
+            dateFormat: "H:i"
+          });
+        }
 
-            // Initialize flatpickr date range picker
-            $("#date-range").flatpickr({
-                mode: "range",
-                dateFormat: "Y-m-d",
-                onClose: function (selectedDates, dateStr, instance) {
-                    // Hide the flatpickr date range picker after selection
-                    instance.close();
+        // Initialize flatpickr date range picker
+        $("#date-range").flatpickr({
+          mode: "range",
+          dateFormat: "Y-m-d",
+          onClose: function(selectedDates, dateStr, instance) {
+            // Hide the flatpickr date range picker after selection
+            instance.close();
+          }
+        });
+
+        // Show flatpickr date range picker on select option
+        $("#date-range-select").on("change", function() {
+          const optionValue = $(this).val();
+          const range = [];
+          const today = new Date();
+          const dayOfWeek = today.getDay();
+
+          switch (optionValue) {
+            case "0":
+              $("#date-range").val(null);
+              break;
+            case "today":
+              range.push(new Date());
+              break;
+            case "yesterday":
+              range.push(new Date());
+              range.push(new Date());
+              range[0].setDate(range[0].getDate() - 1);
+              range[1].setDate(range[1].getDate() - 1);
+              break;
+            case "this-week":
+              range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek));
+              range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek + 6));
+              break;
+            case "last-week":
+              range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek - 7));
+              range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek - 1));
+              break;
+            case "last-7-days":
+              range.push(new Date());
+              range.push(new Date());
+              range[0].setDate(range[0].getDate() - 7);
+              break;
+            case "last-30-days":
+            case "period":
+              range.push(new Date());
+              range.push(new Date());
+              range[0].setDate(range[0].getDate() - 30);
+              break;
+            case "last-60-days":
+              range.push(new Date());
+              range.push(new Date());
+              range[0].setDate(range[0].getDate() - 60);
+              break;
+            case "last-90-days":
+              range.push(new Date());
+              range.push(new Date());
+              range[0].setDate(range[0].getDate() - 90);
+              break;
+            case "this-year":
+              range.push(new Date(new Date().getFullYear(), 0, 1));
+              range.push(new Date(new Date().getFullYear(), 11, 31));
+              break;
+            case "last-year":
+              range.push(new Date(new Date().getFullYear() - 1, 0, 1));
+              range.push(new Date(new Date().getFullYear() - 1, 11, 31));
+              break;
+          }
+
+          // Set the selected range in the flatpickr date range picker
+          $("#date-range").flatpickr({
+            defaultDate: range,
+            mode: "range"
+          });
+        });
+
+
+        //show response message
+        function showResponseMessage(data) {
+
+          if (data.status === "success") {
+            toastr["success"](data.message, '{{__('locale.labels.success')}}!!', {
+              closeButton: true,
+              positionClass: "toast-top-right",
+              progressBar: true,
+              newestOnTop: true,
+              rtl: isRtl
+            });
+            dataListView.draw();
+          } else if (data.status === "error") {
+            toastr["error"](data.message, '{{ __('locale.labels.opps') }}!', {
+              closeButton: true,
+              positionClass: "toast-top-right",
+              progressBar: true,
+              newestOnTop: true,
+              rtl: isRtl
+            });
+            dataListView.draw();
+          } else {
+            toastr["warning"]("{{__('locale.exceptions.something_went_wrong')}}", '{{ __('locale.labels.warning') }}!', {
+              closeButton: true,
+              positionClass: "toast-top-right",
+              progressBar: true,
+              newestOnTop: true,
+              rtl: isRtl
+            });
+          }
+
+
+          // Fix: Replace icons after redraw
+          setTimeout(() => {
+            feather.replace();
+          }, 100); // slight delay to ensure DOM update completes
+        }
+
+        // init table dom
+        let Table = $("table");
+
+        // init list view datatable
+        let dataListView = $(".datatables-basic")
+          .on("preXhr.dt", function() {
+            processingLoader.show();
+          })
+          .on("draw.dt", function() {
+            processingLoader.hide();
+          }).DataTable({
+
+            "processing": true,
+            "serverSide": true,
+            "bFilter": false,
+            "ajax": {
+              "url": "{{ route('customer.reports.search.all', ['recipient' => $recipient]) }}",
+              "dataType": "json",
+              "type": "POST",
+              "data": function(d) {
+                // Add search values to data object
+                d.direction = $("#direction").val();
+                d.type = $("#type").val();
+                d.message_id = $("#message_id").val();
+                d.dateRange = $("#date-range").val();
+                d.status = $("#status").val();
+                d.from = $("#from").val();
+                d.to = $("#to").val();
+                d._token = "{{csrf_token()}}";
+              }
+            },
+            "columns": [
+              { "data": "responsive_id", orderable: false, searchable: false },
+              { "data": "uid" },
+              { "data": "uid" },
+              { "data": "created_at" },
+              { "data": "direction" },
+              { "data": "sms_type" },
+              { "data": "from" },
+              { "data": "to" },
+              { "data": "sms_count" },
+              { "data": "cost" },
+              { "data": "customer_status" },
+              { "data": "action", orderable: false, searchable: false }
+            ],
+
+            searchDelay: 1500,
+            columnDefs: [
+              {
+                // For Responsive
+                className: "control",
+                orderable: false,
+                responsivePriority: 2,
+                targets: 0
+              },
+              {
+                // For Checkboxes
+                targets: 1,
+                orderable: false,
+                responsivePriority: 3,
+                render: function(data) {
+                  return (
+                    "<div class=\"form-check\"> <input class=\"form-check-input dt-checkboxes\" type=\"checkbox\" value=\"\" id=\"" +
+                    data +
+                    "\" /><label class=\"form-check-label\" for=\"" +
+                    data +
+                    "\"></label></div>"
+                  );
+                },
+                checkboxes: {
+                  selectAllRender:
+                    "<div class=\"form-check\"> <input class=\"form-check-input\" type=\"checkbox\" value=\"\" id=\"checkboxSelectAll\" /><label class=\"form-check-label\" for=\"checkboxSelectAll\"></label></div>",
+                  selectRow: true
                 }
-            });
-
-            // Show flatpickr date range picker on select option
-            $("#date-range-select").on("change", function () {
-                const optionValue = $(this).val();
-                const range = [];
-                const today = new Date();
-                const dayOfWeek = today.getDay();
-
-                switch (optionValue) {
-                    case "0":
-                        $('#date-range').val(null);
-                        break;
-                    case "today":
-                        range.push(new Date());
-                        break;
-                    case "yesterday":
-                        range.push(new Date());
-                        range.push(new Date());
-                        range[0].setDate(range[0].getDate() - 1);
-                        range[1].setDate(range[1].getDate() - 1);
-                        break;
-                    case "this-week":
-                        range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek));
-                        range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek + 6));
-                        break;
-                    case "last-week":
-                        range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek - 7));
-                        range.push(new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek - 1));
-                        break;
-                    case "last-7-days":
-                        range.push(new Date());
-                        range.push(new Date());
-                        range[0].setDate(range[0].getDate() - 7);
-                        break;
-                    case "last-30-days":
-                    case 'period':
-                        range.push(new Date());
-                        range.push(new Date());
-                        range[0].setDate(range[0].getDate() - 30);
-                        break;
-                    case "last-60-days":
-                        range.push(new Date());
-                        range.push(new Date());
-                        range[0].setDate(range[0].getDate() - 60);
-                        break;
-                    case "last-90-days":
-                        range.push(new Date());
-                        range.push(new Date());
-                        range[0].setDate(range[0].getDate() - 90);
-                        break;
-                    case "this-year":
-                        range.push(new Date(new Date().getFullYear(), 0, 1));
-                        range.push(new Date(new Date().getFullYear(), 11, 31));
-                        break;
-                    case "last-year":
-                        range.push(new Date(new Date().getFullYear() - 1, 0, 1));
-                        range.push(new Date(new Date().getFullYear() - 1, 11, 31));
-                        break;
+              },
+              {
+                // Actions
+                targets: -1,
+                title: '{{ __('locale.labels.actions') }}',
+                orderable: false,
+                render: function(data, type, full) {
+                  let $actions = "";
+                  if (full["can_delete"]) {
+                    $actions += "<span class=\"action-delete text-danger pe-1 cursor-pointer\" data-id=" + full["uid"] + ">" +
+                      feather.icons["trash"].toSvg({ class: "font-medium-4" }) +
+                      "</span>";
+                  }
+                  return (
+                    $actions +
+                    "<span class=\"action-view text-primary pe-1 cursor-pointer\" data-id=" + full["uid"] + ">" +
+                    feather.icons["eye"].toSvg({ class: "font-medium-4" }) +
+                    "</span>"
+                  );
                 }
+              }
+            ],
+            dom: "<\"d-flex justify-content-between align-items-center mx-0 row\"<\"col-sm-12 col-md-6\"l><\"col-sm-12 col-md-6\"f>>t<\"d-flex justify-content-between mx-0 row\"<\"col-sm-12 col-md-6\"i><\"col-sm-12 col-md-6\"p>>",
 
-                // Set the selected range in the flatpickr date range picker
-                $("#date-range").flatpickr({
-                    defaultDate: range,
-                    mode: 'range'
-                });
-            });
+            language: {
+              paginate: {
+                // remove previous & next text from pagination
+                previous: "&nbsp;",
+                next: "&nbsp;"
+              },
+              sLengthMenu: "_MENU_",
+              sZeroRecords: "{{ __('locale.datatables.no_results') }}",
+              sSearch: "{{ __('locale.datatables.search') }}",
+              sProcessing: "{{ __('locale.datatables.processing') }}",
+              sInfo: "{{ __('locale.datatables.showing_entries', ['start' => '_START_', 'end' => '_END_', 'total' => '_TOTAL_']) }}"
+            },
+            responsive: {
+              details: {
+                type: "column",
+                renderer: function(api, rowIdx, columns) {
+                  let data = $.map(columns, function(col) {
+                    return col.title !== "" // ? Do not show row in modal popup if title is blank (for check box)
+                      ? "<tr data-dt-column=\"" +
+                      col.columnIndex +
+                      "\">" +
+                      "<td>" +
+                      col.title +
+                      ":" +
+                      "</td> " +
+                      "<td>" +
+                      col.data +
+                      "</td>" +
+                      "</tr>"
+                      : "";
+                  }).join("");
 
-
-            //show response message
-            function showResponseMessage(data) {
-
-                if (data.status === 'success') {
-                    toastr['success'](data.message, '{{__('locale.labels.success')}}!!', {
-                        closeButton: true,
-                        positionClass: 'toast-top-right',
-                        progressBar: true,
-                        newestOnTop: true,
-                        rtl: isRtl
-                    });
-                    dataListView.draw();
-                } else if (data.status === 'error') {
-                    toastr['error'](data.message, '{{ __('locale.labels.opps') }}!', {
-                        closeButton: true,
-                        positionClass: 'toast-top-right',
-                        progressBar: true,
-                        newestOnTop: true,
-                        rtl: isRtl
-                    });
-                    dataListView.draw();
-                } else {
-                    toastr['warning']("{{__('locale.exceptions.something_went_wrong')}}", '{{ __('locale.labels.warning') }}!', {
-                        closeButton: true,
-                        positionClass: 'toast-top-right',
-                        progressBar: true,
-                        newestOnTop: true,
-                        rtl: isRtl
-                    });
+                  return data ? $("<table class=\"table\"/>").append("<tbody>" + data + "</tbody>") : false;
                 }
-            }
-
-            // init table dom
-            let Table = $("table");
-
-            // init list view datatable
-            let dataListView = $('.datatables-basic')
-                .on('preXhr.dt', function () {
-                    processingLoader.show();
-                })
-                .on('draw.dt', function () {
-                    processingLoader.hide();
-                }).DataTable({
-
-                    "processing": true,
-                    "serverSide": true,
-                    "bFilter": false,
-                    "ajax": {
-                        "url": "{{ route('customer.reports.search.all', ['recipient' => $recipient]) }}",
-                        "dataType": "json",
-                        "type": "POST",
-                        "data": function (d) {
-                            // Add search values to data object
-                            d.direction = $('#direction').val();
-                            d.type = $('#type').val();
-                            d.message_id = $('#message_id').val();
-                            d.dateRange = $('#date-range').val();
-                            d.status = $('#status').val();
-                            d.from = $('#from').val();
-                            d.to = $('#to').val();
-                            d._token = "{{csrf_token()}}";
-                        }
-                    },
-                    "columns": [
-                        {"data": 'responsive_id', orderable: false, searchable: false},
-                        {"data": "uid"},
-                        {"data": "uid"},
-                        {"data": "created_at"},
-                        {"data": "send_by"},
-                        {"data": "sms_type"},
-                        {"data": "from"},
-                        {"data": "to"},
-                        {"data": "sms_count"},
-                        {"data": "cost"},
-                        {"data": "customer_status"},
-                        {"data": "action", orderable: false, searchable: false}
-                    ],
-
-                    searchDelay: 1500,
-                    columnDefs: [
-                        {
-                            // For Responsive
-                            className: 'control',
-                            orderable: false,
-                            responsivePriority: 2,
-                            targets: 0
-                        },
-                        {
-                            // For Checkboxes
-                            targets: 1,
-                            orderable: false,
-                            responsivePriority: 3,
-                            render: function (data) {
-                                return (
-                                    '<div class="form-check"> <input class="form-check-input dt-checkboxes" type="checkbox" value="" id="' +
-                                    data +
-                                    '" /><label class="form-check-label" for="' +
-                                    data +
-                                    '"></label></div>'
-                                );
-                            },
-                            checkboxes: {
-                                selectAllRender:
-                                    '<div class="form-check"> <input class="form-check-input" type="checkbox" value="" id="checkboxSelectAll" /><label class="form-check-label" for="checkboxSelectAll"></label></div>',
-                                selectRow: true
-                            }
-                        },
-                        {
-                            // Actions
-                            targets: -1,
-                            title: '{{ __('locale.labels.actions') }}',
-                            orderable: false,
-                            render: function (data, type, full) {
-                                let $actions = '';
-                                if (full['can_delete']) {
-                                    $actions += '<span class="action-delete text-danger pe-1 cursor-pointer" data-id=' + full['uid'] + '>' +
-                                        feather.icons['trash'].toSvg({class: 'font-medium-4'}) +
-                                        '</span>';
-                                }
-                                return (
-                                    $actions +
-                                    '<span class="action-view text-primary pe-1 cursor-pointer" data-id=' + full['uid'] + '>' +
-                                    feather.icons['eye'].toSvg({class: 'font-medium-4'}) +
-                                    '</span>'
-                                );
-                            }
-                        }
-                    ],
-                    dom: '<"d-flex justify-content-between align-items-center mx-0 row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>t<"d-flex justify-content-between mx-0 row"<"col-sm-12 col-md-6"i><"col-sm-12 col-md-6"p>>',
-
-                    language: {
-                        paginate: {
-                            // remove previous & next text from pagination
-                            previous: '&nbsp;',
-                            next: '&nbsp;'
-                        },
-                        sLengthMenu: "_MENU_",
-                        sZeroRecords: "{{ __('locale.datatables.no_results') }}",
-                        sSearch: "{{ __('locale.datatables.search') }}",
-                        sProcessing: "{{ __('locale.datatables.processing') }}",
-                        sInfo: "{{ __('locale.datatables.showing_entries', ['start' => '_START_', 'end' => '_END_', 'total' => '_TOTAL_']) }}"
-                    },
-                    responsive: {
-                        details: {
-                            type: 'column',
-                            renderer: function (api, rowIdx, columns) {
-                                let data = $.map(columns, function (col) {
-                                    return col.title !== '' // ? Do not show row in modal popup if title is blank (for check box)
-                                        ? '<tr data-dt-column="' +
-                                        col.columnIndex +
-                                        '">' +
-                                        '<td>' +
-                                        col.title +
-                                        ':' +
-                                        '</td> ' +
-                                        '<td>' +
-                                        col.data +
-                                        '</td>' +
-                                        '</tr>'
-                                        : '';
-                                }).join('');
-
-                                return data ? $('<table class="table"/>').append('<tbody>' + data + '</tbody>') : false;
-                            }
-                        }
-                    },
-                    aLengthMenu: [[10, 20, 50, 100], [10, 20, 50, 100]],
-                    select: {
-                        style: "multi"
-                    },
-                    order: [[2, "desc"]],
-                    displayLength: 10,
-                });
+              }
+            },
+            aLengthMenu: [[10, 20, 50, 100], [10, 20, 50, 100]],
+            select: {
+              style: "multi"
+            },
+            order: [[2, "desc"]],
+            displayLength: 10
+          });
 
 
-            // Apply search on select fields
-            $('select').on('change', function () {
-                const column = dataListView.column($(this).attr('name'));
-                column.search($(this).val()).draw();
-            });
+        // Apply search on select fields
+        $("select").on("change", function() {
+          const column = dataListView.column($(this).attr("name"));
+          column.search($(this).val()).draw();
+        });
 
 
-            // Apply search on input fields
-            let debounceTimer;
+        // Apply search on input fields
+        let debounceTimer;
 
-            $('input').on('keyup', function () {
-                clearTimeout(debounceTimer);
-                debounceTimer = setTimeout(function () {
-                    const column = dataListView.column($(this).attr('name'));
-                    column.search($(this).val()).draw();
-                }.bind(this), 500);
-            });
+        $("input").on("keyup", function() {
+          clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(function() {
+            const column = dataListView.column($(this).attr("name"));
+            column.search($(this).val()).draw();
+          }.bind(this), 500);
+        });
 
-            // Apply search on date range field
-            $('#date-range').on('change', function () {
-                const column = dataListView.column($(this).attr('name'));
-                column.search($(this).val()).draw();
-            });
+        // Apply search on date range field
+        $("#date-range").on("change", function() {
+          const column = dataListView.column($(this).attr("name"));
+          column.search($(this).val()).draw();
+        });
 
-            // On view
-            Table.delegate(".action-view", "click", function (e) {
-                e.stopPropagation();
-                let id = $(this).data('id');
-                $.ajax({
-                    url: "{{ url('/reports')}}" + '/' + id + '/view',
-                    type: "POST",
-                    data: {
-                        _token: "{{csrf_token()}}"
-                    },
-                    success: function (data) {
-                        Swal.fire({
-                            html: `<div class="table-responsive">
+        // On view
+        Table.delegate(".action-view", "click", function(e) {
+          e.stopPropagation();
+          let id = $(this).data("id");
+          $.ajax({
+            url: "{{ url('/reports')}}" + "/" + id + "/view",
+            type: "POST",
+            data: {
+              _token: "{{csrf_token()}}"
+            },
+            success: function(data) {
+              Swal.fire({
+                html: `<div class="table-responsive">
 <table class="table">
 
         <tbody>
@@ -824,163 +830,163 @@
 </table>
 </div>
 `
-                        })
-                    },
-                    error: function (reject) {
-                        if (reject.status === 422) {
-                            let errors = reject.responseJSON.errors;
-                            $.each(errors, function (key, value) {
-                                toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
-                                    closeButton: true,
-                                    positionClass: 'toast-top-right',
-                                    progressBar: true,
-                                    newestOnTop: true,
-                                    rtl: isRtl
-                                });
-                            });
-                        } else {
-                            toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
-                                closeButton: true,
-                                positionClass: 'toast-top-right',
-                                progressBar: true,
-                                newestOnTop: true,
-                                rtl: isRtl
-                            });
-                        }
-                    }
-                })
-
-            });
-
-            // On Delete
-            Table.delegate(".action-delete", "click", function (e) {
-                e.stopPropagation();
-                let id = $(this).data('id');
-                Swal.fire({
-                    title: "{{ __('locale.labels.are_you_sure') }}",
-                    text: "{{ __('locale.labels.able_to_revert') }}",
-                    icon: 'warning',
-                    showCancelButton: true,
-                    confirmButtonText: "{{ __('locale.labels.delete_it') }}",
-                    customClass: {
-                        confirmButton: 'btn btn-primary',
-                        cancelButton: 'btn btn-outline-danger ms-1'
-                    },
-                    buttonsStyling: false,
-                }).then(function (result) {
-                    if (result.value) {
-                        $.ajax({
-                            url: "{{ url('/reports')}}" + '/' + id + '/destroy',
-                            type: "POST",
-                            data: {
-                                _token: "{{csrf_token()}}"
-                            },
-                            success: function (data) {
-                                showResponseMessage(data);
-                            },
-                            error: function (reject) {
-                                if (reject.status === 422) {
-                                    let errors = reject.responseJSON.errors;
-                                    $.each(errors, function (key, value) {
-                                        toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
-                                            closeButton: true,
-                                            positionClass: 'toast-top-right',
-                                            progressBar: true,
-                                            newestOnTop: true,
-                                            rtl: isRtl
-                                        });
-                                    });
-                                } else {
-                                    toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
-                                        closeButton: true,
-                                        positionClass: 'toast-top-right',
-                                        progressBar: true,
-                                        newestOnTop: true,
-                                        rtl: isRtl
-                                    });
-                                }
-                            }
-                        })
-                    }
-                })
-            });
-
-            //Bulk Delete
-            $(".bulk-delete").on('click', function (e) {
-
-                e.preventDefault();
-
-                Swal.fire({
-                    title: "{{__('locale.labels.are_you_sure')}}",
-                    text: "{{__('locale.campaigns.delete_sms')}}",
-                    icon: 'warning',
-                    showCancelButton: true,
-                    confirmButtonText: "{{__('locale.labels.delete_selected')}}",
-                    customClass: {
-                        confirmButton: 'btn btn-primary',
-                        cancelButton: 'btn btn-outline-danger ms-1'
-                    },
-                    buttonsStyling: false,
-                }).then(function (result) {
-                    if (result.value) {
-                        let sms_ids = [];
-                        let rows_selected = dataListView.column(1).checkboxes.selected();
-
-                        $.each(rows_selected, function (index, rowId) {
-                            sms_ids.push(rowId)
-                        });
-
-                        if (sms_ids.length > 0) {
-
-                            $.ajax({
-                                url: "{{ route('customer.reports.batch_action') }}",
-                                type: "POST",
-                                data: {
-                                    _token: "{{csrf_token()}}",
-                                    action: 'destroy',
-                                    ids: sms_ids
-                                },
-                                success: function (data) {
-                                    showResponseMessage(data);
-                                },
-                                error: function (reject) {
-                                    if (reject.status === 422) {
-                                        let errors = reject.responseJSON.errors;
-                                        $.each(errors, function (key, value) {
-                                            toastr['warning'](value[0], "{{__('locale.labels.attention')}}", {
-                                                closeButton: true,
-                                                positionClass: 'toast-top-right',
-                                                progressBar: true,
-                                                newestOnTop: true,
-                                                rtl: isRtl
-                                            });
-                                        });
-                                    } else {
-                                        toastr['warning'](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
-                                            closeButton: true,
-                                            positionClass: 'toast-top-right',
-                                            progressBar: true,
-                                            newestOnTop: true,
-                                            rtl: isRtl
-                                        });
-                                    }
-                                }
-                            })
-                        } else {
-                            toastr['warning']("{{__('locale.labels.at_least_one_data')}}", "{{__('locale.labels.attention')}}", {
-                                closeButton: true,
-                                positionClass: 'toast-top-right',
-                                progressBar: true,
-                                newestOnTop: true,
-                                rtl: isRtl
-                            });
-                        }
-
-                    }
-                })
-            });
+              });
+            },
+            error: function(reject) {
+              if (reject.status === 422) {
+                let errors = reject.responseJSON.errors;
+                $.each(errors, function(key, value) {
+                  toastr["warning"](value[0], "{{__('locale.labels.attention')}}", {
+                    closeButton: true,
+                    positionClass: "toast-top-right",
+                    progressBar: true,
+                    newestOnTop: true,
+                    rtl: isRtl
+                  });
+                });
+              } else {
+                toastr["warning"](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
+                });
+              }
+            }
+          });
 
         });
+
+        // On Delete
+        Table.delegate(".action-delete", "click", function(e) {
+          e.stopPropagation();
+          let id = $(this).data("id");
+          Swal.fire({
+            title: "{{ __('locale.labels.are_you_sure') }}",
+            text: "{{ __('locale.labels.able_to_revert') }}",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: "{{ __('locale.labels.delete_it') }}",
+            customClass: {
+              confirmButton: "btn btn-primary",
+              cancelButton: "btn btn-outline-danger ms-1"
+            },
+            buttonsStyling: false
+          }).then(function(result) {
+            if (result.value) {
+              $.ajax({
+                url: "{{ url('/reports')}}" + "/" + id + "/destroy",
+                type: "POST",
+                data: {
+                  _token: "{{csrf_token()}}"
+                },
+                success: function(data) {
+                  showResponseMessage(data);
+                },
+                error: function(reject) {
+                  if (reject.status === 422) {
+                    let errors = reject.responseJSON.errors;
+                    $.each(errors, function(key, value) {
+                      toastr["warning"](value[0], "{{__('locale.labels.attention')}}", {
+                        closeButton: true,
+                        positionClass: "toast-top-right",
+                        progressBar: true,
+                        newestOnTop: true,
+                        rtl: isRtl
+                      });
+                    });
+                  } else {
+                    toastr["warning"](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                      closeButton: true,
+                      positionClass: "toast-top-right",
+                      progressBar: true,
+                      newestOnTop: true,
+                      rtl: isRtl
+                    });
+                  }
+                }
+              });
+            }
+          });
+        });
+
+        //Bulk Delete
+        $(".bulk-delete").on("click", function(e) {
+
+          e.preventDefault();
+
+          Swal.fire({
+            title: "{{__('locale.labels.are_you_sure')}}",
+            text: "{{__('locale.campaigns.delete_sms')}}",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: "{{__('locale.labels.delete_selected')}}",
+            customClass: {
+              confirmButton: "btn btn-primary",
+              cancelButton: "btn btn-outline-danger ms-1"
+            },
+            buttonsStyling: false
+          }).then(function(result) {
+            if (result.value) {
+              let sms_ids = [];
+              let rows_selected = dataListView.column(1).checkboxes.selected();
+
+              $.each(rows_selected, function(index, rowId) {
+                sms_ids.push(rowId);
+              });
+
+              if (sms_ids.length > 0) {
+
+                $.ajax({
+                  url: "{{ route('customer.reports.batch_action') }}",
+                  type: "POST",
+                  data: {
+                    _token: "{{csrf_token()}}",
+                    action: "destroy",
+                    ids: sms_ids
+                  },
+                  success: function(data) {
+                    showResponseMessage(data);
+                  },
+                  error: function(reject) {
+                    if (reject.status === 422) {
+                      let errors = reject.responseJSON.errors;
+                      $.each(errors, function(key, value) {
+                        toastr["warning"](value[0], "{{__('locale.labels.attention')}}", {
+                          closeButton: true,
+                          positionClass: "toast-top-right",
+                          progressBar: true,
+                          newestOnTop: true,
+                          rtl: isRtl
+                        });
+                      });
+                    } else {
+                      toastr["warning"](reject.responseJSON.message, "{{__('locale.labels.attention')}}", {
+                        closeButton: true,
+                        positionClass: "toast-top-right",
+                        progressBar: true,
+                        newestOnTop: true,
+                        rtl: isRtl
+                      });
+                    }
+                  }
+                });
+              } else {
+                toastr["warning"]("{{__('locale.labels.at_least_one_data')}}", "{{__('locale.labels.attention')}}", {
+                  closeButton: true,
+                  positionClass: "toast-top-right",
+                  progressBar: true,
+                  newestOnTop: true,
+                  rtl: isRtl
+                });
+              }
+
+            }
+          });
+        });
+
+      });
 
     </script>
 @endsection

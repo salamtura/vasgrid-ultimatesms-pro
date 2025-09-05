@@ -65,7 +65,7 @@
             $columns = [
                 1  => 'uid',
                 2  => 'created_at',
-                3  => 'send_by',
+                3  => 'direction',
                 4  => 'sms_type',
                 5  => 'from',
                 6  => 'to',
@@ -116,9 +116,9 @@
                     'uid'               => $report->uid,
                     'avatar'            => route('admin.customers.avatar', $report->user->uid),
                     'email'             => $report->user->email,
-                    'created_at'        => $created_at,
+                    'created_at'        => __('locale.labels.sent') . ': ' . $created_at,
                     'user_id'           => $user_id,
-                    'send_by'           => $report->getSendBy(),
+                    'direction'         => $report->getDirection(),
                     'sms_type'          => $report->getSMSType(),
                     'from'              => $report->from,
                     'to'                => $report->to,
@@ -225,12 +225,12 @@
 
             yield from $reports->map(function ($report) {
 
-                if ($report->send_by == 'api') {
-                    $send_by = __('locale.labels.api');
-                } else if ($report->send_by == 'to') {
-                    $send_by = __('locale.labels.incoming');
+                if ($report->direction == Reports::DIRECTION_API) {
+                    $direction = __('locale.labels.api');
+                } else if ($report->direction == Reports::DIRECTION_INCOMING) {
+                    $direction = __('locale.labels.incoming');
                 } else {
-                    $send_by = __('locale.labels.outgoing');
+                    $direction = __('locale.labels.outgoing');
                 }
 
 
@@ -248,7 +248,7 @@
                     'media_url'      => $report->media_url,
                     'sms_type'       => $report->sms_type,
                     'status'         => $report->status,
-                    'direction'      => $send_by,
+                    'direction'      => $direction,
                 ];
             });
 
@@ -332,7 +332,7 @@
                 $chart->addData(ucfirst($smsType), $data->toArray());
             }
 
-            $chart->setXAxis([today()->format('j/n')]);
+            $chart->setXAxis([today()->format(config('app.date_format'))]);
 
             return view('admin.Reports.dashboard', compact('breadcrumbs', 'customers', 'reports', 'chart'));
         }
@@ -491,9 +491,9 @@
 
                     $nestedData['responsive_id'] = '';
                     $nestedData['uid']           = $campaign->uid;
-                    $nestedData['campaign_name'] = "<div>
-                                                        <p class='text-bold-600'> $campaign->campaign_name </p>
-                                                        <p class='text-muted'>" . __('locale.labels.created_at') . ': ' . Tool::formatHumanTime($campaign->created_at) . '</p>
+                    $nestedData['campaign_name'] = "<div class='d-flex flex-column'>
+                                                        <span class='emp_name text-truncate fw-bold'> $campaign->campaign_name </span>
+                                                        <small class='emp_post text-truncate text-muted'>" . __('locale.labels.created_at') . ': ' . Tool::formatHumanTime($campaign->created_at) . '</small>
                                                    </div>';
 
                     $nestedData['avatar']        = route('admin.customers.avatar', $campaign->user->uid);
@@ -704,7 +704,7 @@
                     'media_url'  => $report->media_url,
                     'sms_type'   => $report->sms_type,
                     'status'     => $report->status,
-                    'direction'  => $report->send_by,
+                    'direction'  => $report->direction,
                 ];
             });
         }

@@ -203,27 +203,15 @@
 
     <div class="col-lg-4 col-md-6 col-12">
         <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-end">
-                <h4 class="card-title">{{ __('locale.labels.success_rate') }}</h4>
+            <div class="card-header flex-column align-items-start">
+                <h4 class="card-title mb-75">{{ __('locale.labels.reports_ratio') }}</h4>
             </div>
-
-            <div class="card-body p-0">
-                <div id="goal-overview-chart" class="my-2"></div>
-
-                <div class="row border-top text-center mx-0">
-                    <div class="col-6 border-end py-1">
-                        <p class="card-text text-muted mb-0">{{ __('locale.labels.success') }}</p>
-                        <h3 class="fw-bolder mb-0">{{ $reportStatusCounts->delivered_count }}</h3>
-                    </div>
-                    <div class="col-6 py-1">
-                        <p class="card-text text-muted mb-0">{{ __('locale.labels.failed') }}</p>
-                        <h3 class="fw-bolder mb-0">{{ $reportStatusCounts->failed_count }}</h3>
-                    </div>
-                </div>
+            <div class="card-body">
+                <div id="reports-ratio"></div>
             </div>
-
         </div>
     </div>
+
 
     <div class="col-lg-4 col-md-6 col-12">
         <div class="card">

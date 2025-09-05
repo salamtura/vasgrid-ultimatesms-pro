@@ -25,7 +25,7 @@
     ]);
 
     Route::post('contacts/{contact}/search', 'ContactsController@searchContact')->name('contact.search');
-    Route::get('contacts/{contact}/export', 'ContactsController@exportContact')->name('contact.export');
+    Route::post('contacts/{contact}/export', 'ContactsController@exportContact')->name('contact.export');
     Route::get('contacts/{contact}/import', 'ContactsController@importContact')->name('contact.import');
     Route::post('contacts/{contact}/import', 'ContactsController@storeImportContact');
     Route::post('contacts/{contact}/import-file', 'ContactsController@storeImportFile')->name('contact.import_file');
@@ -47,7 +47,6 @@
     Route::post('contacts/{contact}/import-mapping', 'ContactsController@importMapping')->name('contacts.import-mapping');
     Route::post('contacts/{contact}/import-run', 'ContactsController@importRun')->name('contact.import-run');
     Route::post('contacts/{contact}/import-validate', 'ContactsController@importValidate')->name('contact.import-validate');
-    Route::post('contacts/{contact}/import-wizard', 'ContactsController@import2Wizard')->name('contact.import-wizard');
     Route::post('contacts/count', 'ContactsController@countContacts')->name('contacts.count_contact');
     /** End of Version 3.9 */
 
@@ -63,12 +62,10 @@
 
     Route::post('senderid/search', 'SenderIDController@search')->name('senderid.search');
     Route::get('senderid/request', 'SenderIDController@request')->name('senderid.request');
-    Route::post('senderid/{senderid}/active', 'SenderIDController@activeToggle')->name('senderid.active');
     Route::get('senderid/{senderid}/pay', 'SenderIDController@pay')->name('senderid.pay');
     Route::post('senderid/{senderid}/pay', 'SenderIDController@payment');
     Route::any('senderid/{senderid}/success', 'PaymentController@successfulSenderIDPayment')->name('senderid.payment_success');
     Route::any('senderid/{senderid}/cancel', 'PaymentController@cancelledSenderIDPayment')->name('senderid.payment_cancel');
-    Route::any('senderid/{senderid}/fail', 'PaymentController@failedSenderIDPayment')->name('senderid.payment_fail');
     Route::post('senderid/{senderid}/braintree', 'PaymentController@braintreeSenderID')->name('senderid.braintree');
     Route::post('senderid/{senderid}/authorize-net', 'PaymentController@authorizeNetSenderID')->name('senderid.authorize_net');
     Route::post('senderid/{senderid}/vodacommpesa', 'PaymentController@vodacommpesaSenderID')->name('senderid.vodacommpesa');
@@ -81,7 +78,6 @@
 
     Route::any('payment/top-up/success', 'PaymentController@successfulTopUpPayment')->name('top_up.payment_success');
     Route::any('payment/top-up/cancel', 'PaymentController@cancelledTopUpPayment')->name('top_up.payment_cancel');
-    Route::any('payment/top-up/fail', 'PaymentController@failedTopUpPayment')->name('top_up.payment_fail');
     Route::post('payment/top-up/braintree', 'PaymentController@braintreeTopUp')->name('top_up.braintree');
     Route::post('payment/top-up/authorize-net', 'PaymentController@authorizeNetTopUp')->name('top_up.authorize_net');
     Route::post('payment/top-up/vodacommpesa', 'PaymentController@vodacommpesaTopUp')->name('top_up.vodacommpesa');
@@ -116,12 +112,10 @@
     Route::any('callback/flutterwave/subscriptions', 'PaymentController@flutterwaveSubscriptions')->name('callback.flutterwave.subscriptions');
     Route::any('callback/flutterwave/top-up', 'PaymentController@flutterwaveTopUp')->name('callback.flutterwave.top_up');
 
-    /*Version 3.8*/
-    Route::any('callback/paytech/senderid', 'PaymentController@paytechSenderID')->name('callback.paytech.senderid');
-    Route::any('callback/paytech/numbers', 'PaymentController@paytechNumbers')->name('callback.paytech.numbers');
-    Route::any('callback/paytech/keywords', 'PaymentController@paytechKeywords')->name('callback.paytech.keywords');
-    Route::any('callback/paytech/subscriptions', 'PaymentController@paytechSubscriptions')->name('callback.paytech.subscriptions');
-    Route::any('callback/paytech/top-up', 'PaymentController@paytechTopUp')->name('callback.paytech.top_up');
+
+    /*Version 3.12*/
+    Route::any('callback/coinpayments/ipn', 'PaymentController@coinpaymentsIpn')->name('callback.coinpayments.ipn');
+    Route::any('callback/nowpayments/ipn', 'PaymentController@nowpaymentsIpn')->name('callback.nowpayments.ipn');
 
     /*
     |--------------------------------------------------------------------------
@@ -148,12 +142,6 @@
     Route::post('numbers/{number}/braintree', 'PaymentController@braintreeNumber')->name('numbers.braintree');
     Route::post('numbers/{number}/authorize-net', 'PaymentController@authorizeNetNumber')->name('numbers.authorize_net');
     Route::post('numbers/{number}/vodacommpesa', 'PaymentController@vodacommpesaNumber')->name('numbers.vodacommpesa');
-
-    /*Version 3.6*/
-
-    Route::get('numbers/buy-using-api/{sending_server}', 'NumberController@buyUsingAPI')->name('numbers.buy.api');
-    Route::post('numbers/buy-using-api/{sending_server}', 'NumberController@searchNumbersUsingAPI');
-    Route::get('numbers/purchase/{number}/{sending_server}', 'NumberController@purchaseNumber')->name('numbers.purchase');
 
     /*
     |--------------------------------------------------------------------------
@@ -195,7 +183,6 @@
     */
 
     Route::post('templates/search', 'TemplateController@search')->name('templates.search');
-    Route::get('templates/export', 'TemplateController@export')->name('templates.export');
     Route::get('templates/{template}/show', 'TemplateController@show')->name('templates.show');
     Route::post('templates/{template}/active', 'TemplateController@activeToggle')->name('templates.active');
     Route::post('templates/batch_action', 'TemplateController@batchAction')->name('templates.batch_action');
@@ -257,6 +244,10 @@
     /*Version 3.4*/
     Route::post('payment/{type}/offline', 'PaymentController@offlinePayment')->name('payment.offline');
 
+    /*Version 3.13*/
+    Route::post('payment/{type}/nowpayments', 'PaymentController@nowpaymentsPayment')->name('payment.nowpayments');
+    Route::post('payment/check-nowpayments-status', 'PaymentController@checkNowpaymentsStatus')->name('payment.check_nowpayments_status');
+
     /*
     |--------------------------------------------------------------------------
     | Campaign module
@@ -284,7 +275,6 @@
         Route::post('/campaign-builder', 'CampaignController@storeVoiceCampaign');
         Route::get('/import', 'CampaignController@voiceImport')->name('import');
         Route::post('/import', 'CampaignController@importVoiceCampaign');
-        Route::post('/import_process', 'CampaignController@voiceImportProcess')->name('import_process');
     });
 
     Route::prefix('mms')->name('mms.')->group(function () {
@@ -294,7 +284,6 @@
         Route::post('/campaign-builder', 'CampaignController@storeMMSCampaign');
         Route::get('/import', 'CampaignController@mmsImport')->name('import');
         Route::post('/import', 'CampaignController@importMMSCampaign');
-        Route::post('/import_process', 'CampaignController@mmsImportProcess')->name('import_process');
     });
 
     Route::prefix('whatsapp')->name('whatsapp.')->group(function () {
@@ -304,7 +293,6 @@
         Route::post('/campaign-builder', 'CampaignController@storeWhatsAppCampaign');
         Route::get('/import', 'CampaignController@whatsappImport')->name('import');
         Route::post('/import', 'CampaignController@importWhatsAppCampaign');
-        Route::post('/import_process', 'CampaignController@whatsappImportProcess')->name('import_process');
     });
 
     /*Version 3.8*/
@@ -315,7 +303,6 @@
         Route::post('/campaign-builder', 'CampaignController@storeViberCampaign');
         Route::get('/import', 'CampaignController@viberImport')->name('import');
         Route::post('/import', 'CampaignController@importViberCampaign');
-        Route::post('/import_process', 'CampaignController@viberImportProcess')->name('import_process');
     });
 
     Route::prefix('otp')->name('otp.')->group(function () {
@@ -325,13 +312,15 @@
         Route::post('/campaign-builder', 'CampaignController@storeOTPCampaign');
         Route::get('/import', 'CampaignController@otpImport')->name('import');
         Route::post('/import', 'CampaignController@importOTPCampaign');
-        Route::post('/import_process', 'CampaignController@otpImportProcess')->name('import_process');
     });
 
     Route::post('templates/show-data/{id}', 'CampaignController@templateData')->name('templates.show_data');
 
     /*Version 3.9*/
     Route::post('tags/get-data/{id}', 'CampaignController@getTags')->name('tags.get-data');
+
+    /*Version 3.13*/
+    Route::get('sender-ids/search', 'CampaignController@searchSenderIDs')->name('sender-ids.search');
 
     /*
     |--------------------------------------------------------------------------
@@ -408,6 +397,8 @@
         Route::post('/{box}/reply', 'ChatBoxController@reply')->name('reply');
         Route::post('/{box}/delete', 'ChatBoxController@delete')->name('delete');
         Route::post('/{box}/block', 'ChatBoxController@block')->name('block');
+        Route::post('/{box}/pin', 'ChatBoxController@pin')->name('pin');
+        Route::any('/load', 'ChatBoxController@loadChatUsers')->name('load');
     });
 
     /*
@@ -423,6 +414,7 @@
     Route::post('developers/sending-server', 'DeveloperController@sendingServer')->name('developer.server');
     Route::get('developers/docs', 'DeveloperController@docs')->name('developer.docs');
     Route::get('developers/http-docs', 'DeveloperController@httpDocs')->name('developer.http-docs');
+    Route::post('developers/webhook', 'DeveloperController@webhookUrl')->name('developer.webhook');
 
     /*
      * Version 3.6
@@ -446,17 +438,55 @@
         Route::get('/create', 'AutomationsController@create')->name('create');
         Route::get('/say-happy-birthday', 'AutomationsController@sayHappyBirthday')->name('say.happy.birthday');
         Route::post('/say-happy-birthday', 'AutomationsController@postSayHappyBirthday');
-        Route::get('/say-goodbye', 'AutomationsController@sayGoodBye')->name('say.goodbye');
 
         Route::get('/{automation}/show', 'AutomationsController@show')->name('show');
         Route::post('/{automation}/disable', 'AutomationsController@disable')->name('disable');
         Route::post('/{automation}/enable', 'AutomationsController@enable')->name('enable');
         Route::post('/{automation}/delete', 'AutomationsController@delete')->name('delete');
         Route::post('batch_action', 'AutomationsController@batchAction')->name('batch_action');
-        Route::post('/export', 'AutomationsController@export')->name('export');
         Route::post('/{automation}/reports', 'AutomationsController@reports')->name('reports');
         Route::post('/{automation}/{subscriber}/send', 'AutomationsController@sendNow')->name('send');
 
         /*Version 3.9*/
         Route::post('tags/get-data/{id}', 'AutomationsController@getTags')->name('tags.get-data');
     });
+
+
+    /*Version 3.13*/
+    /*
+    |--------------------------------------------------------------------------
+    | Working With OpenAI
+    |--------------------------------------------------------------------------
+    |
+    | Generate message with OpenAI
+    |
+    */
+
+    Route::prefix('openai')->name('openai.')->group(function () {
+        Route::post('/generate', 'CampaignController@generateAIMessage')->name('generate');
+    });
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Working With Sub-Accounts
+    |--------------------------------------------------------------------------
+    |
+    | These are routes for sub-accounts
+    |
+    */
+
+    Route::prefix('sub-accounts')->middleware('customer.sub_only')->name('sub_accounts.')->group(function () {
+        Route::get('/', 'SubAccountController@index')->name('index');
+        Route::post('/search', 'SubAccountController@search')->name('search');
+        Route::get('/create', 'SubAccountController@create')->name('create');
+        Route::post('/store', 'SubAccountController@store')->name('store');
+        Route::get('/{sub_account}/show', 'SubAccountController@show')->name('show');
+        Route::get('/{sub_account}/avatar', 'SubAccountController@avatar')->name('avatar');
+        Route::post('/{sub_account}/active', 'SubAccountController@activeToggle')->name('active');
+        Route::post('/{sub_account}/update', 'SubAccountController@update')->name('update');
+        Route::post('/{sub_account}/destroy', 'SubAccountController@destroy')->name('destroy');
+        Route::post('/batch_action', 'SubAccountController@batchAction')->name('batch_action');
+    });
+
+

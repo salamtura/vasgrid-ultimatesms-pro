@@ -22,19 +22,23 @@
 <script>
     let isRtl = $('html').attr('data-textdirection') === 'rtl';
 </script>
-@if(Auth::check() && Auth::user()->active_portal == 'customer' && Auth::user()->is_customer == 1)
-    @if(Auth::user()->customer->activeSubscription() == null)
+
+
+@if(session('check_subscription') && Auth::check() && Auth::user()->active_portal === 'customer' && Auth::user()->is_customer == 1)
+    @if(Auth::user()->customer->activeSubscription() === null)
         <script>
-            toastr['warning']("{!! __('locale.customer.no_active_subscription') !!}", 'Warning!', {
-                closeButton: true,
-                positionClass: 'toast-top-right',
-                progressBar: true,
-                newestOnTop: true,
-                rtl: isRtl
-            });
+          toastr['warning']("{!! __('locale.customer.no_active_subscription') !!}", 'Warning!', {
+            closeButton: true,
+            positionClass: 'toast-top-right',
+            progressBar: true,
+            newestOnTop: true,
+            rtl: isRtl
+          });
         </script>
     @endif
 @endif
+
+
 
 {{-- page script --}}
 @yield('page-script')

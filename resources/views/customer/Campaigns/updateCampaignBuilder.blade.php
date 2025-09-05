@@ -63,7 +63,7 @@
                                                 <label for="sending_server" class="form-label required">{{ __('locale.labels.sending_server') }}</label>
                                                 <select class="select2 form-select" name="sending_server">
                                                     @foreach($sendingServers as $server)
-                                                        @if(isset($server->sendingServer) && $server->sendingServer->{$campaign->sms_type})
+                                                        @if(isset($server->sendingServer) && $server->sendingServer->status == 1 && $server->sendingServer->{$campaign->sms_type})
                                                             <option value="{{$server->sendingServer->id}}" @if($campaign->sending_server_id == $server->sendingServer->id) selected @endif> {{ $server->sendingServer->name }}</option>
                                                         @endif
                                                     @endforeach

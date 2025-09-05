@@ -3,12 +3,11 @@
 
 namespace App\Library;
 
-
+use Closure;
 use Exception;
 
 class Lockable
 {
-
     /**
      * Get exclusive lock.
      */
@@ -25,7 +24,6 @@ class Lockable
 
     /**
      * Get exclusive lock.
-     *
      * @throws Exception
      */
     public function getExclusiveLock($callback, $timeout = 15, $timeoutCallback = null)
@@ -59,7 +57,6 @@ class Lockable
 
     /**
      * Get shared lock.
-     *
      * @throws Exception
      */
     public function getSharedLock($callback, $timeout = 5, $timeoutCallback = null)
@@ -94,5 +91,16 @@ class Lockable
     public function isTimeout($startTime, $timeoutDuration)
     {
         return (time() - $startTime > $timeoutDuration);
+    }
+
+    // Convenient shortcut to shorten execution code (do not have to instantiate the lock object)
+
+    /**
+     * @throws Exception
+     */
+    public static function withExclusiveLock(string $lockFile, Closure $task, int $waitFor = 15, Closure $waitTimeoutCallback = null)
+    {
+        $lock = new static($lockFile);
+        $lock->getExclusiveLock($task, $waitFor, $waitTimeoutCallback);
     }
 }

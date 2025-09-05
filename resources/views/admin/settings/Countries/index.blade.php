@@ -101,6 +101,12 @@
                         rtl: isRtl
                     });
                 }
+
+
+              // Fix: Replace icons after redraw
+              setTimeout(() => {
+                feather.replace();
+              }, 100); // slight delay to ensure DOM update completes
             }
 
 

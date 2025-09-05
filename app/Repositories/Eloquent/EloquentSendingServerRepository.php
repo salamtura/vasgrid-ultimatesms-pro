@@ -3,8 +3,11 @@
     namespace App\Repositories\Eloquent;
 
     use App\Exceptions\GeneralException;
+    use App\Models\Country;
     use App\Models\CustomSendingServer;
     use App\Models\SendingServer;
+    use App\Models\SendingServerBasedPricingPlans;
+    use App\Models\User;
     use App\Repositories\Contracts\SendingServerRepository;
     use Exception;
     use Illuminate\Support\Arr;
@@ -28,24 +31,53 @@
          *
          * @throws GeneralException
          */
-        public function store(array $input): SendingServer
+        public function store(array $input, array $options = []): SendingServer
         {
-
-            $insert_value = array_keys($this->allSendingServer()[$input['settings']]);
+            $insertKeys = array_keys($this->allSendingServer()[$input['settings']] ?? []);
 
             /** @var SendingServer $sendingServer */
-            $sendingServer = $this->make(Arr::only($input, $insert_value));
+            $sendingServer = $this->make(Arr::only($input, $insertKeys));
 
             $sendingServer->status  = true;
-            $sendingServer->user_id = auth()->user()->id;
+            $sendingServer->user_id = auth()->id();
 
             if ( ! $this->save($sendingServer)) {
                 throw new GeneralException(__('locale.exceptions.something_went_wrong'));
             }
 
-            return $sendingServer;
 
+            if (config('app.gateway_wise_billing') && ! blank($options)) {
+
+                $countryList = $input['country'];
+
+                $countryList = $countryList == 0
+                    ? Country::where('status', 1)->pluck('id')->toArray()
+                    : (array) $countryList;
+
+                if ( ! empty($countryList)) {
+                    foreach ($countryList as $country) {
+
+                        $existing = SendingServerBasedPricingPlans::where('sending_server', $sendingServer->id)->where('country_id', $country)->first();
+
+                        if ( ! empty($existing)) {
+                            continue;
+                        }
+
+                        SendingServerBasedPricingPlans::create([
+                            'country_id'     => $country,
+                            'sending_server' => $sendingServer->id,
+                            'status'         => 1,
+                            'options'        => json_encode($options),
+                        ]);
+                    }
+
+                }
+
+            }
+
+            return $sendingServer;
         }
+
 
         /**
          * All Sending Servers
@@ -395,7 +427,7 @@
                     'secret_access'   => 'secret_access',
                     'region'          => 'region',
                     'sms_type'        => 'Transactional',
-                    'c1'              => 'Entity Id',
+                    'c1'              => '',
                     'schedule'        => true,
                     'type'            => 'http',
                     'two_way'         => false,
@@ -571,7 +603,8 @@
                     'source_addr_npi' => '0',
                     'dest_addr_ton'   => '1',
                     'dest_addr_npi'   => '0',
-                    'c1'              => 'Entity ID',
+                    'c1'              => null,
+                    'c2'              => 'WWW',
                     'schedule'        => true,
                     'type'            => 'smpp',
                     'two_way'         => false,
@@ -683,7 +716,8 @@
                 SendingServer::TYPE_SOLUTIONS4MOBILES => [
                     'name'            => SendingServer::TYPE_SOLUTIONS4MOBILES,
                     'settings'        => SendingServer::TYPE_SOLUTIONS4MOBILES,
-                    'api_link'        => 'https://sms.solutions4mobiles.com/',
+                    'auth_link'       => 'https://sms.solutions4mobiles.com/apis/auth',
+                    'api_link'        => 'https://sms.solutions4mobiles.com/apis/sms/mt/v2/send',
                     'username'        => 'username',
                     'password'        => 'password',
                     'schedule'        => true,
@@ -911,7 +945,7 @@
                 SendingServer::TYPE_CAIHCOM => [
                     'name'            => SendingServer::TYPE_CAIHCOM,
                     'settings'        => SendingServer::TYPE_CAIHCOM,
-                    'api_link'        => 'http://sms.caihcom.com/sms/send',
+                    'api_link'        => 'https://sms.caihcom.com/sms/send',
                     'api_token'       => 'api_token',
                     'c1'              => 'channel_key',
                     'schedule'        => true,
@@ -974,7 +1008,7 @@
                 SendingServer::TYPE_SPEEDAMOBILE => [
                     'name'            => SendingServer::TYPE_SPEEDAMOBILE,
                     'settings'        => SendingServer::TYPE_SPEEDAMOBILE,
-                    'api_link'        => 'http://api.smsala.com/api/SendSMS',
+                    'api_link'        => 'https://api.smsala.com/api/SendSMS',
                     'auth_id'         => 'api_id',
                     'password'        => 'api_password',
                     'sms_type'        => 'Promotional',
@@ -997,7 +1031,7 @@
                 SendingServer::TYPE_SMSALA => [
                     'name'            => SendingServer::TYPE_SMSALA,
                     'settings'        => SendingServer::TYPE_SMSALA,
-                    'api_link'        => 'http://api.smsala.com/api/SendSMS',
+                    'api_link'        => 'https://api.smsala.com/api/SendSMS',
                     'auth_id'         => 'api_id',
                     'password'        => 'api_password',
                     'sms_type'        => 'Promotional',
@@ -1212,7 +1246,7 @@
                 SendingServer::TYPE_BULKSMSPLANS => [
                     'name'            => SendingServer::TYPE_BULKSMSPLANS,
                     'settings'        => SendingServer::TYPE_BULKSMSPLANS,
-                    'api_link'        => 'http://bulksmsplans.com/api/send_sms',
+                    'api_link'        => 'https://bulksmsplans.com/api/send_sms',
                     'auth_id'         => 'API ID',
                     'password'        => 'API Password',
                     'route'           => 'Transactional',
@@ -1258,7 +1292,7 @@
                     'api_token'       => 'api_token',
                     'schedule'        => true,
                     'type'            => 'http',
-                    'two_way'         => false,
+                    'two_way'         => true,
                     'plain'           => true,
                     'mms'             => false,
                     'voice'           => false,
@@ -1355,10 +1389,10 @@
                     'quota_unit'      => 'minute',
                 ],
 
-                'SmartVision'              => [
+                'SmartVision'                  => [
                     'name'            => 'SmartVision',
                     'settings'        => 'SmartVision',
-                    'api_link'        => 'http://customers.smsmarketing.ae/app/smsapi/index.php',
+                    'api_link'        => 'https://customers.smsmarketing.ae/app/smsapi/index.php',
                     'api_key'         => 'api_key',
                     'schedule'        => true,
                     'type'            => 'http',
@@ -1374,7 +1408,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'ZipComIo'                 => [
+                'ZipComIo'                     => [
                     'name'            => 'ZipComIo',
                     'settings'        => 'ZipComIo',
                     'api_link'        => 'https://api.zipcom.io/2019-01-23/messages',
@@ -1393,10 +1427,10 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'GlobalSMSCN'              => [
+                'GlobalSMSCN'                  => [
                     'name'            => 'GlobalSMSCN',
                     'settings'        => 'GlobalSMSCN',
-                    'api_link'        => 'http://sms.skylinelabs.cc:20004/v3/sendSms',
+                    'api_link'        => 'https://sms.skylinelabs.cc:20004/v3/sendSms',
                     'api_key'         => 'API KEY',
                     'api_secret'      => 'API Secret',
                     'application_id'  => 'Application ID',
@@ -1414,7 +1448,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'Web2SMS237'               => [
+                'Web2SMS237'                   => [
                     'name'            => 'Web2SMS237',
                     'settings'        => 'Web2SMS237',
                     'api_link'        => 'https://api.web2sms237.com/sms/send',
@@ -1434,7 +1468,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'BongaTech'                => [
+                'BongaTech'                    => [
                     'name'            => 'BongaTech',
                     'settings'        => 'BongaTech',
                     'api_link'        => 'https://bulk.bongatech.co.ke/api/v1/send-basic-sms',
@@ -1454,7 +1488,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'FloatSMS'                 => [
+                'FloatSMS'                     => [
                     'name'            => 'FloatSMS',
                     'settings'        => 'FloatSMS',
                     'api_link'        => 'https://app.floatsms.com/api/send',
@@ -1473,7 +1507,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                SendingServer::TYPE_YOOAPI => [
+                SendingServer::TYPE_YOOAPI     => [
                     'name'            => 'YooAPI',
                     'settings'        => 'YooAPI',
                     'api_link'        => 'https://my.yooapi.com/api/send.php',
@@ -1493,10 +1527,10 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'MaisSMS'                  => [
+                'MaisSMS'                      => [
                     'name'            => 'MaisSMS',
                     'settings'        => 'MaisSMS',
-                    'api_link'        => 'http://http.maissms.com.br/mt',
+                    'api_link'        => 'https://http.maissms.com.br/mt',
                     'api_token'       => 'Token',
                     'c1'              => 'parceiro_id',
                     'schedule'        => true,
@@ -1513,16 +1547,17 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'EasySmsXyz'               => [
-                    'name'            => 'EasySmsXyz',
-                    'settings'        => 'EasySmsXyz',
-                    'api_link'        => 'https://app.easysms.xyz/services/send.php',
+                SendingServer::TYPE_EASYSMSXYZ => [
+                    'name'            => SendingServer::TYPE_EASYSMSXYZ,
+                    'settings'        => SendingServer::TYPE_EASYSMSXYZ,
+                    'api_link'        => 'https://mojsms.io/mmsi/services/send.php',
                     'api_key'         => 'Api Key',
+                    'device_id'       => 1,
                     'schedule'        => true,
                     'type'            => 'http',
-                    'two_way'         => false,
+                    'two_way'         => true,
                     'plain'           => true,
-                    'mms'             => false,
+                    'mms'             => true,
                     'voice'           => false,
                     'whatsapp'        => false,
                     'viber'           => false,
@@ -1532,7 +1567,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'Sozuri'                   => [
+                'Sozuri'                       => [
                     'name'            => 'Sozuri',
                     'settings'        => 'Sozuri',
                     'api_link'        => 'https://sozuri.net/api/v1/messaging',
@@ -1552,7 +1587,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'ExpertTexting'            => [
+                'ExpertTexting'                => [
                     'name'            => 'ExpertTexting',
                     'settings'        => 'ExpertTexting',
                     'api_link'        => 'https://www.experttexting.com/ExptRestApi/sms/json/Message/Send',
@@ -1573,7 +1608,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'Ejoin'                    => [
+                'Ejoin'                        => [
                     'name'            => 'Ejoin',
                     'settings'        => 'Ejoin',
                     'api_link'        => 'http://103.114.97.146/goip_post_sms.html',
@@ -1581,7 +1616,7 @@
                     'password'        => 'Password',
                     'schedule'        => true,
                     'type'            => 'http',
-                    'two_way'         => false,
+                    'two_way'         => true,
                     'plain'           => true,
                     'mms'             => false,
                     'voice'           => false,
@@ -1593,7 +1628,7 @@
                     'quota_base'      => 1,
                     'quota_unit'      => 'minute',
                 ],
-                'BulkSMSNigeria'           => [
+                'BulkSMSNigeria'               => [
                     'name'            => 'BulkSMSNigeria',
                     'settings'        => 'BulkSMSNigeria',
                     'api_link'        => 'https://www.bulksmsnigeria.com/api/v2/sms',
@@ -1816,15 +1851,15 @@
                     'quota_unit'      => 'minute',
                 ],
                 SendingServer::TYPE_TXTRIA => [
-                    'name'            => 'TxTria',
-                    'settings'        => 'TxTria',
+                    'name'            => SendingServer::TYPE_TXTRIA,
+                    'settings'        => SendingServer::TYPE_TXTRIA,
                     'api_link'        => 'https://txtria.com/api/sendsms',
                     'mms_api_link'    => 'https://txtria.com/api/sendsms',
                     'c1'              => 'System ID',
                     'auth_token'      => 'Auth Token',
                     'type'            => 'http',
                     'schedule'        => true,
-                    'two_way'         => false,
+                    'two_way'         => true,
                     'plain'           => true,
                     'mms'             => true,
                     'voice'           => false,
@@ -1923,7 +1958,7 @@
                 'Xmsway' => [
                     'name'            => 'Xmsway',
                     'settings'        => 'Xmsway',
-                    'api_link'        => 'http://wht.xmsway.com/api/send.php',
+                    'api_link'        => 'https://wht.xmsway.com/api/send.php',
                     'api_token'       => 'api_token',
                     'schedule'        => true,
                     'type'            => 'whatsapp',
@@ -2063,7 +2098,7 @@
                 'IntelTele' => [
                     'name'            => 'IntelTele',
                     'settings'        => 'IntelTele',
-                    'api_link'        => 'http://api.sms.intel-tele.com/message/send/',
+                    'api_link'        => 'https://api.sms.intel-tele.com/message/send/',
                     'username'        => 'Username',
                     'api_key'         => 'api_key',
                     'schedule'        => true,
@@ -2169,7 +2204,7 @@
                 'IconGlobalCoUK' => [
                     'name'            => 'IconGlobalCoUK',
                     'settings'        => 'IconGlobalCoUK',
-                    'api_link'        => 'http://sms.iconglobal.co.uk/API/SendSMS',
+                    'api_link'        => 'https://sms.iconglobal.co.uk/API/SendSMS',
                     'username'        => 'Username',
                     'application_id'  => 'API ID',
                     'schedule'        => true,
@@ -2290,7 +2325,7 @@
                 'CyberGateLK' => [
                     'name'            => 'CyberGateLK',
                     'settings'        => 'CyberGateLK',
-                    'api_link'        => 'http://smsgw-node.cybergate.lk:10002/v1/external/sms/s/send',
+                    'api_link'        => 'https://smsgw-node.cybergate.lk:10002/v1/external/sms/s/send',
                     'api_token'       => 'Auth TOKEN',
                     'auth_key'        => 'User Auth Key',
                     'schedule'        => true,
@@ -2311,7 +2346,7 @@
                 'LuxSMS' => [
                     'name'            => 'LuxSMS',
                     'settings'        => 'LuxSMS',
-                    'api_link'        => 'http://api.luxsms.net/api/SendSMS',
+                    'api_link'        => 'https://api.luxsms.net/api/SendSMS',
                     'c1'              => 'API ID',
                     'password'        => 'API Password',
                     'sms_type'        => 'Transactional',
@@ -2404,7 +2439,7 @@
                 SendingServer::TYPE_FACILITAMOVEL => [
                     'name'            => SendingServer::TYPE_FACILITAMOVEL,
                     'settings'        => SendingServer::TYPE_FACILITAMOVEL,
-                    'api_link'        => 'http://api.facilitamovel.com.br/api/simpleSend.ft',
+                    'api_link'        => 'https://api.facilitamovel.com.br/api/simpleSend.ft',
                     'username'        => 'UserName',
                     'password'        => 'Password',
                     'schedule'        => true,
@@ -2446,7 +2481,7 @@
                 SendingServer::TYPE_ROUNDSMS => [
                     'name'            => SendingServer::TYPE_ROUNDSMS,
                     'settings'        => SendingServer::TYPE_ROUNDSMS,
-                    'api_link'        => 'http://roundsms.com/api/sendhttp.php',
+                    'api_link'        => 'https://roundsms.com/api/sendhttp.php',
                     'auth_key'        => 'Auth Key',
                     'route'           => 'Route',
                     'schedule'        => true,
@@ -2467,7 +2502,7 @@
                 SendingServer::TYPE_YOSMS => [
                     'name'            => SendingServer::TYPE_YOSMS,
                     'settings'        => SendingServer::TYPE_YOSMS,
-                    'api_link'        => 'http://smgw1.yo.co.ug:9100/sendsms',
+                    'api_link'        => 'https://smgw1.yo.co.ug:9100/sendsms',
                     'username'        => 'Username',
                     'password'        => 'Password',
                     'schedule'        => true,
@@ -2591,7 +2626,7 @@
                 SendingServer::TYPE_ESTORESMS => [
                     'name'            => SendingServer::TYPE_ESTORESMS,
                     'settings'        => SendingServer::TYPE_ESTORESMS,
-                    'api_link'        => 'http://www.estoresms.com/smsapi.php',
+                    'api_link'        => 'https://www.estoresms.com/smsapi.php',
                     'username'        => 'Username',
                     'password'        => 'Password',
                     'schedule'        => true,
@@ -2694,7 +2729,7 @@
                 SendingServer::TYPE_SMSFRL => [
                     'name'            => SendingServer::TYPE_SMSFRL,
                     'settings'        => SendingServer::TYPE_SMSFRL,
-                    'api_link'        => 'http://sms.frl/api/orders',
+                    'api_link'        => 'https://sms.frl/api/orders',
                     'api_token'       => 'API Token',
                     'schedule'        => true,
                     'type'            => 'http',
@@ -2714,7 +2749,7 @@
                 SendingServer::TYPE_IMARTGROUP => [
                     'name'            => SendingServer::TYPE_IMARTGROUP,
                     'settings'        => SendingServer::TYPE_IMARTGROUP,
-                    'api_link'        => 'http://smsportal.imartgroup.co.tz/app/smsapi/index.php',
+                    'api_link'        => 'https://smsportal.imartgroup.co.tz/app/smsapi/index.php',
                     'api_key'         => 'API Key',
                     'route'           => '8',
                     'c1'              => '1',
@@ -2905,7 +2940,7 @@
                 SendingServer::TYPE_OZONEDESK => [
                     'name'            => SendingServer::TYPE_OZONEDESK,
                     'settings'        => SendingServer::TYPE_OZONEDESK,
-                    'api_link'        => 'http://send.ozonedesk.com/api/v2/send.php',
+                    'api_link'        => 'https://send.ozonedesk.com/api/v2/send.php',
                     'api_key'         => 'API Key',
                     'c1'              => 'User ID',
                     'schedule'        => true,
@@ -3082,7 +3117,7 @@
                 SendingServer::TYPE_LANKABELL => [
                     'name'            => SendingServer::TYPE_LANKABELL,
                     'settings'        => SendingServer::TYPE_LANKABELL,
-                    'api_link'        => 'http://smsm.lankabell.com:4090/Sms.svc/SecureSendSms',
+                    'api_link'        => 'https://smsm.lankabell.com:4090/Sms.svc/SecureSendSms',
                     'api_key'         => 'API Header KEY',
                     'schedule'        => true,
                     'type'            => 'http',
@@ -3265,24 +3300,25 @@
                 ],
 
                 SendingServer::TYPE_EBULKSMS => [
-                    'name'            => SendingServer::TYPE_EBULKSMS,
-                    'settings'        => SendingServer::TYPE_EBULKSMS,
-                    'api_link'        => 'https://api.ebulksms.com/sendsms.json',
-                    'username'        => 'Username',
-                    'api_key'         => 'API Key',
-                    'schedule'        => true,
-                    'type'            => 'http',
-                    'two_way'         => false,
-                    'plain'           => true,
-                    'mms'             => false,
-                    'voice'           => false,
-                    'whatsapp'        => false,
-                    'viber'           => false,
-                    'otp'             => false,
-                    'sms_per_request' => 1,
-                    'quota_value'     => 500,
-                    'quota_base'      => 1,
-                    'quota_unit'      => 'minute',
+                    'name'              => SendingServer::TYPE_EBULKSMS,
+                    'settings'          => SendingServer::TYPE_EBULKSMS,
+                    'api_link'          => 'https://api.ebulksms.com/sendsms.json',
+                    'whatsapp_api_link' => 'https://api.ebulksms.com/sendwhatsapp.json',
+                    'username'          => 'Username',
+                    'api_key'           => 'API Key',
+                    'schedule'          => true,
+                    'type'              => 'http',
+                    'two_way'           => false,
+                    'plain'             => true,
+                    'mms'               => false,
+                    'voice'             => false,
+                    'whatsapp'          => true,
+                    'viber'             => false,
+                    'otp'               => false,
+                    'sms_per_request'   => 1,
+                    'quota_value'       => 500,
+                    'quota_base'        => 1,
+                    'quota_unit'        => 'minute',
                 ],
 
                 SendingServer::TYPE_CLICKSEND => [
@@ -3292,7 +3328,7 @@
                     'api_key'         => 'API Key',
                     'schedule'        => true,
                     'type'            => 'http',
-                    'two_way'         => false,
+                    'two_way'         => true,
                     'plain'           => true,
                     'mms'             => true,
                     'voice'           => false,
@@ -3434,7 +3470,7 @@
                 SendingServer::TYPE_BMSGLOBAL => [
                     'name'            => SendingServer::TYPE_BMSGLOBAL,
                     'settings'        => SendingServer::TYPE_BMSGLOBAL,
-                    'api_link'        => 'http://app.wa2sales.com/api/api.php',
+                    'api_link'        => 'https://app.wa2sales.com/api/api.php',
                     'api_token'       => 'Token',
                     'schedule'        => true,
                     'type'            => 'http',
@@ -3557,8 +3593,8 @@
                 SendingServer::TYPE_BULKSMSPROVIDERNG => [
                     'name'            => SendingServer::TYPE_BULKSMSPROVIDERNG,
                     'settings'        => SendingServer::TYPE_BULKSMSPROVIDERNG,
-                    'api_link'        => 'http://sms.bulksmsprovider.ng/api/',
-                    'voice_api_link'  => 'http://sms.bulksmsprovider.ng/api/',
+                    'api_link'        => 'https://sms.bulksmsprovider.ng/api/',
+                    'voice_api_link'  => 'https://sms.bulksmsprovider.ng/api/',
                     'username'        => 'Username',
                     'password'        => 'Password',
                     'schedule'        => true,
@@ -3670,7 +3706,7 @@
                 SendingServer::TYPE_SMSAPIONLINE => [
                     'name'            => SendingServer::TYPE_SMSAPIONLINE,
                     'settings'        => SendingServer::TYPE_SMSAPIONLINE,
-                    'api_link'        => 'http://api.sms-api.online/send',
+                    'api_link'        => 'https://api.sms-api.online/send',
                     'api_token'       => 'API Token',
                     'schedule'        => true,
                     'type'            => 'http',
@@ -3992,7 +4028,7 @@
                 SendingServer::TYPE_ULTIMATESMS => [
                     'name'            => SendingServer::TYPE_ULTIMATESMS,
                     'settings'        => SendingServer::TYPE_ULTIMATESMS,
-                    'api_link'        => 'https://ultimatesms.codeglen.com/demo/api/v3/sms/send',
+                    'api_link'        => 'https://ultimatesms.codeglen.com/demo/api/http/sms/send',
                     'api_token'       => 'API TOKEN',
                     'schedule'        => true,
                     'type'            => 'http',
@@ -4054,8 +4090,8 @@
                 SendingServer::TYPE_SMSURWAY => [
                     'name'            => SendingServer::TYPE_SMSURWAY,
                     'settings'        => SendingServer::TYPE_SMSURWAY,
-                    'api_link'        => 'https://otp.smsurway.com.ng/api/v2/login',
-                    'otp_api_link'    => 'https://otp.smsurway.com.ng/api/v2/send_message',
+                    'api_link'        => 'https://smsurway.com.ng/portal/api/login',
+                    'otp_api_link'    => 'https://smsurway.com.ng/portal/api/send',
                     'c1'              => 'Email',
                     'password'        => 'Password',
                     'schedule'        => true,
@@ -4100,7 +4136,7 @@
                 SendingServer::TYPE_VOICEANDTEXT => [
                     'name'            => SendingServer::TYPE_VOICEANDTEXT,
                     'settings'        => SendingServer::TYPE_VOICEANDTEXT,
-                    'api_link'        => 'http://dnd.voiceandtext.com/customer/api/',
+                    'api_link'        => 'https://dnd.voiceandtext.com/customer/api/',
                     'voice_api_link'  => 'https://robocall.voiceandtext.com/aggoutcall.php',
                     'otp_api_link'    => 'https://voiceotp.voiceandtext.com/pushotp.php',
                     'username'        => 'Username',
@@ -4230,15 +4266,17 @@
                     'api_link'        => 'http://144.91.88.62:9710',
                     'username'        => 'Username',
                     'password'        => 'Password',
+                    'c1'              => '1',
+                    'c2'              => '5',
                     'schedule'        => true,
                     'type'            => 'http',
-                    'two_way'         => false,
+                    'two_way'         => true,
                     'plain'           => true,
                     'mms'             => false,
                     'voice'           => false,
                     'whatsapp'        => false,
                     'viber'           => false,
-                    'otp'             => false,
+                    'otp'             => true,
                     'sms_per_request' => 1,
                     'quota_value'     => 500,
                     'quota_base'      => 1,
@@ -4339,7 +4377,7 @@
                     'auth_token'      => 'Auth Token',
                     'schedule'        => true,
                     'type'            => 'http',
-                    'two_way'         => false,
+                    'two_way'         => true,
                     'plain'           => true,
                     'mms'             => true,
                     'voice'           => false,
@@ -4910,9 +4948,9 @@
                 SendingServer::TYPE_SMSCOUNTRY => [
                     'name'            => SendingServer::TYPE_SMSCOUNTRY,
                     'settings'        => SendingServer::TYPE_SMSCOUNTRY,
-                    'api_link'        => 'https://api.smscountry.com/SMSCwebservice_bulk.aspx',
-                    'username'        => 'Username',
-                    'password'        => 'Password',
+                    'api_link'        => 'https://restapi.smscountry.com/v0.1/Accounts/{authKey}/SMSes/',
+                    'auth_key'        => 'Auth Key',
+                    'auth_token'      => 'Auth Token',
                     'schedule'        => true,
                     'type'            => 'http',
                     'two_way'         => false,
@@ -5074,7 +5112,7 @@
                 SendingServer::TYPE_TELUCOMAPIS => [
                     'name'            => SendingServer::TYPE_TELUCOMAPIS,
                     'settings'        => SendingServer::TYPE_TELUCOMAPIS,
-                    'api_link'        => 'http://backup.telucomapis.com/api2/index.php',
+                    'api_link'        => 'https://backup.telucomapis.com/api2/index.php',
                     'api_token'       => 'API Token',
                     'schedule'        => true,
                     'type'            => 'http',
@@ -5111,7 +5149,695 @@
                     'quota_unit'      => 'minute',
                 ],
 
+                SendingServer::TYPE_NOBELSMS => [
+                    'name'            => SendingServer::TYPE_NOBELSMS,
+                    'settings'        => SendingServer::TYPE_NOBELSMS,
+                    'api_link'        => 'https://api.nobelsms.com/rest/send_sms',
+                    'username'        => 'Username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
 
+                SendingServer::TYPE_FORDEMO => [
+                    'name'            => SendingServer::TYPE_FORDEMO,
+                    'settings'        => SendingServer::TYPE_FORDEMO,
+                    'api_link'        => 'https://codeglen.com/demo',
+                    'username'        => 'Username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => true,
+                    'plain'           => true,
+                    'mms'             => true,
+                    'voice'           => true,
+                    'whatsapp'        => true,
+                    'viber'           => true,
+                    'otp'             => true,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_SKYELINE => [
+                    'name'            => SendingServer::TYPE_SKYELINE,
+                    'settings'        => SendingServer::TYPE_SKYELINE,
+                    'api_link'        => 'http://54.179.122.227:55004/goip_send_sms.html',
+                    'username'        => 'Username',
+                    'password'        => 'Password',
+                    'port'            => '1',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                /*Version 3.11*/
+
+                SendingServer::TYPE_OURSMS => [
+                    'name'            => SendingServer::TYPE_OURSMS,
+                    'settings'        => SendingServer::TYPE_OURSMS,
+                    'api_link'        => 'https://api.oursms.com/api-a/msgs',
+                    'api_token'       => 'API Token',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_BROADNET => [
+                    'name'            => SendingServer::TYPE_BROADNET,
+                    'settings'        => SendingServer::TYPE_BROADNET,
+                    'api_link'        => 'https://gw1sp.broadnet.me/index.php',
+                    'username'        => 'Username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+                SendingServer::TYPE_SEVENIO  => [
+                    'name'            => SendingServer::TYPE_SEVENIO,
+                    'settings'        => SendingServer::TYPE_SEVENIO,
+                    'api_link'        => 'https://gateway.seven.io/api/sms',
+                    'api_key'         => 'API Key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+                SendingServer::TYPE_MNOTIFY  => [
+                    'name'            => SendingServer::TYPE_MNOTIFY,
+                    'settings'        => SendingServer::TYPE_MNOTIFY,
+                    'api_link'        => 'https://api.mnotify.com/api/sms/quick',
+                    'api_key'         => 'API Key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+                SendingServer::TYPE_HUBTEL   => [
+                    'name'            => SendingServer::TYPE_HUBTEL,
+                    'settings'        => SendingServer::TYPE_HUBTEL,
+                    'api_link'        => 'https://devp-sms03726-api.hubtel.com/v1/messages/send',
+                    'username'        => 'Username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_BEENET => [
+                    'name'            => SendingServer::TYPE_BEENET,
+                    'settings'        => SendingServer::TYPE_BEENET,
+                    'api_link'        => 'https://13.234.255.157/sendsms/sendsms.php',
+                    'username'        => 'Username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_SMSWORLDPRO => [
+                    'name'            => SendingServer::TYPE_SMSWORLDPRO,
+                    'settings'        => SendingServer::TYPE_SMSWORLDPRO,
+                    'api_link'        => 'https://smsworld.pro/api/envioApi',
+                    'api_key'         => 'API Key',
+                    'api_token'       => 'API Token',
+                    'c1'              => 'API ID',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_UNITEL => [
+                    'name'            => SendingServer::TYPE_UNITEL,
+                    'settings'        => SendingServer::TYPE_UNITEL,
+                    'auth_link'       => 'https://api.unisend.unitel.ao/imicampaignapi/resources/v3/oauth/token',
+                    'api_link'        => 'https://api.unisend.unitel.ao/imicampaignapi/resources/v3/events',
+                    'api_key'         => 'API Key',
+                    'api_secret'      => 'API Secret',
+                    'c1'              => 'Event ID',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_TURKEYSMS => [
+                    'name'            => SendingServer::TYPE_TURKEYSMS,
+                    'settings'        => SendingServer::TYPE_TURKEYSMS,
+                    'api_link'        => 'https://turkeysms.com.tr/api/v3/get/get.php',
+                    'otp_api_link'    => 'https://turkeysms.com.tr/api/v3/otp/otp_get.php',
+                    'api_key'         => 'API Key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => true,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_ESENDEX => [
+                    'name'            => SendingServer::TYPE_ESENDEX,
+                    'settings'        => SendingServer::TYPE_ESENDEX,
+                    'api_link'        => 'https://www.esendex.com/secure/messenger/formpost/SendSMS.aspx',
+                    'username'        => 'Username/Email',
+                    'password'        => 'API Password',
+                    'account_sid'     => 'Account ID',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_RUBSMSRU => [
+                    'name'            => SendingServer::TYPE_RUBSMSRU,
+                    'settings'        => SendingServer::TYPE_RUBSMSRU,
+                    'auth_link'       => 'https://lk-1rub-sms.ru/api/auth/token/',
+                    'api_link'        => 'https://lk-1rub-sms.ru/api/distribution/start_distribution_v2/',
+                    'username'        => 'Username/Email',
+                    'password'        => 'Password',
+                    'c1'              => 'Company',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_SMSHUBAO => [
+                    'name'            => SendingServer::TYPE_SMSHUBAO,
+                    'settings'        => SendingServer::TYPE_SMSHUBAO,
+                    'api_link'        => 'https://app.smshub.ao/api/sendsms',
+                    'auth_id'         => 'Auth ID',
+                    'api_secret'      => 'secret_key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_TEXTBACK => [
+                    'name'            => SendingServer::TYPE_TEXTBACK,
+                    'settings'        => SendingServer::TYPE_TEXTBACK,
+                    'api_link'        => 'https://api.textback.ai/api/v2/send/sendText',
+                    'api_key'         => 'API Key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_OMBALA => [
+                    'name'            => SendingServer::TYPE_OMBALA,
+                    'settings'        => SendingServer::TYPE_OMBALA,
+                    'api_link'        => 'https://api.useombala.ao/v1/messages',
+                    'api_token'       => 'API Token',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_TEXTHUB => [
+                    'name'            => SendingServer::TYPE_TEXTHUB,
+                    'settings'        => SendingServer::TYPE_TEXTHUB,
+                    'api_link'        => 'https://api.texthub.com/v2/',
+                    'api_key'         => 'API Key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_VERIFYSMSURWAY => [
+                    'name'            => SendingServer::TYPE_VERIFYSMSURWAY,
+                    'settings'        => SendingServer::TYPE_VERIFYSMSURWAY,
+                    'auth_link'       => 'https://verify.smsurway.com.ng/api/v1/login',
+                    'otp_api_link'    => 'https://verify.smsurway.com.ng/api/v1/send_otp',
+                    'c1'              => 'Email',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => false,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => true,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_FASTSMS101 => [
+                    'name'            => SendingServer::TYPE_FASTSMS101,
+                    'settings'        => SendingServer::TYPE_FASTSMS101,
+                    'api_link'        => 'https://panel2.fastsms101.com/smsapi',
+                    'username'        => 'User',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_WHATAPICLOUD => [
+                    'name'            => SendingServer::TYPE_WHATAPICLOUD,
+                    'settings'        => SendingServer::TYPE_WHATAPICLOUD,
+                    'api_link'        => 'https://gate.whapi.cloud/messages/text',
+                    'api_token'       => 'api_token',
+                    'schedule'        => true,
+                    'type'            => 'whatsapp',
+                    'two_way'         => false,
+                    'plain'           => false,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => true,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_BIRD => [
+                    'name'            => SendingServer::TYPE_BIRD,
+                    'settings'        => SendingServer::TYPE_BIRD,
+                    'api_link'        => 'https://api.bird.com/workspaces/{workspace_id}/channels/channel_id/calls',
+                    'access_key'      => 'access_key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => false,
+                    'mms'             => false,
+                    'voice'           => true,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_MOZESMS => [
+                    'name'            => SendingServer::TYPE_MOZESMS,
+                    'settings'        => SendingServer::TYPE_MOZESMS,
+                    'api_link'        => 'https://api.mozesms.com/message/v2',
+                    'api_token'       => 'api_token',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_MESSAGECENTRAL => [
+                    'name'            => SendingServer::TYPE_MESSAGECENTRAL,
+                    'settings'        => SendingServer::TYPE_MESSAGECENTRAL,
+                    'auth_link'       => 'https://cpaas.messagecentral.com/auth/v1/authentication/token',
+                    'api_link'        => 'https://cpaas.messagecentral.com/verification/v3/send',
+                    'auth_token'      => 'auth_token',
+                    'c1'              => 'Customer ID',
+                    'c2'              => 'Email',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_PHDSMS => [
+                    'name'            => SendingServer::TYPE_PHDSMS,
+                    'settings'        => SendingServer::TYPE_PHDSMS,
+                    'api_link'        => 'http://54.169.201.159:9511/api/send-sms-single',
+                    'c1'              => 'SP ID',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_MDSMS => [
+                    'name'            => SendingServer::TYPE_MDSMS,
+                    'settings'        => SendingServer::TYPE_MDSMS,
+                    'api_link'        => 'https://openapi.mdtechcorp.com:20000/openapi',
+                    'username'        => 'username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_DECISIONTELECOM => [
+                    'name'            => SendingServer::TYPE_DECISIONTELECOM,
+                    'settings'        => SendingServer::TYPE_DECISIONTELECOM,
+                    'api_link'        => 'https://web.it-decision.com/v1/api/send-sms',
+                    'api_key'         => 'api_key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_MESSAGINGSERVICECOTZ => [
+                    'name'            => SendingServer::TYPE_MESSAGINGSERVICECOTZ,
+                    'settings'        => SendingServer::TYPE_MESSAGINGSERVICECOTZ,
+                    'api_link'        => 'https://messaging-service.co.tz/api/sms/v1/text/single',
+                    'username'        => 'username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_CLOSUM => [
+                    'name'            => SendingServer::TYPE_CLOSUM,
+                    'settings'        => SendingServer::TYPE_CLOSUM,
+                    'api_link'        => 'https://api.closum.com/v2/sms/send/',
+                    'api_key'         => 'Api Key',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_EGOSMS => [
+                    'name'            => SendingServer::TYPE_EGOSMS,
+                    'settings'        => SendingServer::TYPE_EGOSMS,
+                    'api_link'        => 'https://www.egosms.co/api/v1/json/',
+                    'username'        => 'username',
+                    'password'        => 'Password',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_ANKAREXIO => [
+                    'name'            => SendingServer::TYPE_ANKAREXIO,
+                    'settings'        => SendingServer::TYPE_ANKAREXIO,
+                    'api_link'        => 'https://app.ankarex.io/api/json',
+                    'api_token'       => 'Api Token',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+
+                SendingServer::TYPE_HOLLYRENEW => [
+                    'name'            => SendingServer::TYPE_HOLLYRENEW,
+                    'settings'        => SendingServer::TYPE_HOLLYRENEW,
+                    'api_link'        => 'https://sms2.hollyrenew.website/apiV2',
+                    'api_token'       => 'Api Token',
+                    'schedule'        => true,
+                    'type'            => 'http',
+                    'two_way'         => false,
+                    'plain'           => true,
+                    'mms'             => false,
+                    'voice'           => false,
+                    'whatsapp'        => false,
+                    'viber'           => false,
+                    'otp'             => false,
+                    'sms_per_request' => 1,
+                    'quota_value'     => 500,
+                    'quota_base'      => 1,
+                    'quota_unit'      => 'minute',
+                ],
+//
+//                SendingServer::TYPE_FORTYTWO => [
+//                    'name'            => SendingServer::TYPE_FORTYTWO,
+//                    'settings'        => SendingServer::TYPE_FORTYTWO,
+//                    'api_link'        => 'https://rest.fortytwo.com/1/im',
+//                    'api_key'         => 'API Key',
+//                    'sms_type'        => 'Promotional',
+//                    'schedule'        => true,
+//                    'type'            => 'http',
+//                    'two_way'         => true,
+//                    'plain'           => true,
+//                    'mms'             => true,
+//                    'voice'           => true,
+//                    'whatsapp'        => false,
+//                    'viber'           => true,
+//                    'otp'             => true,
+//                    'sms_per_request' => 1,
+//                    'quota_value'     => 500,
+//                    'quota_base'      => 1,
+//                    'quota_unit'      => 'minute',
+//                ],
             ];
         }
 
@@ -5132,6 +5858,9 @@
          */
         public function destroy(SendingServer $sendingServer, int $user_id = null): bool
         {
+
+            User::where('api_sending_server', $sendingServer->id)->update(['api_sending_server' => null]);
+
             if ( ! $sendingServer->delete()) {
                 throw new GeneralException(__('locale.exceptions.something_went_wrong'));
             }
@@ -5331,6 +6060,57 @@
                 }
 
                 return $sendingServer;
+            }
+
+            throw new GeneralException(__('locale.exceptions.something_went_wrong'));
+        }
+
+
+        /**
+         * @return true
+         * @throws Throwable
+         */
+        public function batchCoverageEnable(SendingServer $sendingServer, array $ids)
+        {
+            $batchEnable = SendingServerBasedPricingPlans::where('sending_server', $sendingServer->id)->whereIn('uid', $ids)->update([
+                'status' => true,
+            ]);
+
+            if ($batchEnable) {
+                return true;
+            }
+
+            throw new GeneralException(__('locale.exceptions.something_went_wrong'));
+        }
+
+        /**
+         * @return true
+         * @throws GeneralException
+         */
+        public function batchCoverageDisable(SendingServer $sendingServer, array $ids)
+        {
+
+            $batchDisable = SendingServerBasedPricingPlans::where('sending_server', $sendingServer->id)->whereIn('uid', $ids)->update([
+                'status' => false,
+            ]);
+
+            if ($batchDisable) {
+                return true;
+            }
+
+            throw new GeneralException(__('locale.exceptions.something_went_wrong'));
+        }
+
+        /**
+         * @return true
+         * @throws GeneralException
+         */
+        public function batchCoverageDelete(SendingServer $sendingServer, array $ids)
+        {
+            $batchDelete = SendingServerBasedPricingPlans::where('sending_server', $sendingServer->id)->whereIn('uid', $ids)->delete();
+
+            if ($batchDelete) {
+                return true;
             }
 
             throw new GeneralException(__('locale.exceptions.something_went_wrong'));

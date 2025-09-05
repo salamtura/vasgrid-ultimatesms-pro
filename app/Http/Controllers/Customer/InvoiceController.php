@@ -73,7 +73,7 @@ class InvoiceController extends Controller
                 $nestedData['created_at']    = Tool::customerDateTime($invoice->created_at);
                 $nestedData['type']          = strtoupper($invoice->type);
                 $nestedData['description']   = str_limit($invoice->description, 35);
-                $nestedData['amount']        = Tool::format_price($invoice->amount, $invoice->currency->format);
+                $nestedData['amount']        = Tool::format_price($invoice->total_amount, $invoice->currency->format);
                 $nestedData['status']        = $invoice->getStatus();
                 $nestedData['edit']          = $show;
 

@@ -20,6 +20,11 @@
     */
 
     Route::post('customers/search', 'CustomerController@search')->name('customers.search');
+    Route::get('customers/import', 'CustomerController@import')->name('customers.import');
+    Route::post('customers/import', 'CustomerController@importPost');
+    Route::get('customers/download-customer-sample-file', 'CustomerController@downloadCustomerSampleFile')->name('customers.download_customer_sample_file');
+    Route::post('customers/import-mapping', 'CustomerController@importMapping')->name('customers.import-mapping');
+    Route::post('customers/import-run', 'CustomerController@importRun')->name('customers.import-run');
     Route::get('customers/export', 'CustomerController@export')->name('customers.export');
     Route::get('customers/{customer}/show', 'CustomerController@show')->name('customers.show');
     Route::get('customers/{customer}/impersonate', 'CustomerController@impersonate')->name('customers.login_as');
@@ -53,6 +58,8 @@
     /*Version 3.8*/
     Route::post('customers/{customer}/sending-server', 'CustomerController@addSendingServer')->name('customers.sending-server');
     Route::post('customers/{customer}/delete-sending-server', 'CustomerController@deleteSendingServer')->name('customers.sending-server.delete');
+    Route::post('customers/{customer}/dlt-entity-id', 'CustomerController@dltEntityId')->name('customers.dlt-entity-id');
+    Route::post('customers/{customer}/dlt-telemarketer-id', 'CustomerController@dltTelemarketerId')->name('customers.dlt-telemarketer-id');
 
     /*
     |--------------------------------------------------------------------------
@@ -66,11 +73,8 @@
     Route::post('subscriptions/search', 'SubscriptionController@search')->name('subscriptions.search');
     Route::post('subscriptions/{subscription}/approve-pending', 'SubscriptionController@approvePending')->name('subscriptions.approve_pending');
     Route::post('subscriptions/{subscription}/reject-pending', 'SubscriptionController@rejectPending')->name('subscriptions.reject_pending');
-    Route::post('subscriptions/{subscription}/renew', 'SubscriptionController@renew')->name('subscriptions.renew');
     Route::post('subscriptions/{subscription}/cancel', 'SubscriptionController@cancel')->name('subscriptions.cancel');
     Route::get('subscriptions/{subscription}/logs', 'SubscriptionController@logs')->name('subscriptions.logs');
-    Route::get('subscriptions/{subscription}/change-plan', 'SubscriptionController@changePlan')->name('subscriptions.change_plan');
-    Route::post('subscriptions/{subscription}/change-plan', 'SubscriptionController@changePlan');
     Route::post('subscriptions/batch_action', 'SubscriptionController@batchAction')->name('subscriptions.batch_action');
 
     Route::resource('subscriptions', 'SubscriptionController', [
@@ -130,6 +134,18 @@
         'only' => ['index', 'store', 'update', 'destroy'],
     ]);
 
+    /*Version 3.13*/
+    Route::get('sending-servers/{server}/billing', 'SendingServerController@billing')->name('sending-servers.billing');
+    Route::post('sending-servers/{server}/coverage', 'SendingServerController@coverage')->name('sending-servers.coverage');
+    Route::get('sending-servers/{server}/add-coverage', 'SendingServerController@addCoverage')->name('sending-servers.add-coverage');
+    Route::post('sending-servers/{server}/add-coverage', 'SendingServerController@postAddCoverage');
+    Route::get('sending-servers/{server}/edit-coverage/{country}', 'SendingServerController@editCoverage')->name('sending-servers.edit-coverage');
+    Route::post('sending-servers/{server}/edit-coverage/{country}', 'SendingServerController@editCoveragePost');
+    Route::post('sending-servers/{server}/coverage/{coverage}/active', 'SendingServerController@activeCoverageToggle')->name('sending-servers.coverage.active');
+    Route::post('sending-servers/{server}/coverage/{coverage}/delete', 'SendingServerController@deleteCoverage')->name('sending-servers.coverage.delete');
+    Route::post('sending-servers/{server}/coverage-bulk-actions', 'SendingServerController@coverageBulkActions')->name('sending-server.coverage-bulk-actions');
+
+
 //Plan For Plan module
     /**
      * Plan details
@@ -173,11 +189,7 @@
     Route::get('plans/{plan}/show', 'PlanController@show')->name('plans.show');
     Route::post('plans/{plan}/active', 'PlanController@activeToggle')->name('plans.active');
     Route::post('plans/{plan}/settings', 'PlanController@settingFeatures')->name('plans.settings.features');
-    Route::post('plans/{plan}/sending-servers', 'PlanController@addSendingServers')->name('plans.settings.sending-servers');
-    Route::post('plans/{plan}/update-fitness', 'PlanController@updateFitness')->name('plans.settings.update-fitness');
-    Route::post('plans/{plan}/set-primary', 'PlanController@setPrimary')->name('plans.settings.set-primary');
     Route::post('plans/{plan}/speed-limit', 'PlanController@updateSpeedLimit')->name('plans.settings.speed-limit');
-    Route::post('plans/{plan}/cutting-system', 'PlanController@updateCuttingSystem')->name('plans.settings.cutting-system');
     Route::post('plans/{plan}/pricing', 'PlanController@updatePricing')->name('plans.settings.pricing');
     Route::get('plans/{plan}/coverage', 'PlanController@addCoverage')->name('plans.settings.coverage');
     Route::post('plans/{plan}/coverage', 'PlanController@addCoveragePost');
@@ -187,7 +199,6 @@
     Route::post('plans/{plan}/coverage/{coverage}/active', 'PlanController@activeCoverageToggle')->name('plans.coverage.active');
     Route::post('plans/{plan}/coverage/{coverage}/delete', 'PlanController@deleteCoverage')->name('plans.coverage.delete');
 
-    Route::post('plans/{plan}/delete-sending-server', 'PlanController@deletePlanSendingServer')->name('plans.settings.delete-sending-server');
     Route::post('plans/{plan}/copy', 'PlanController@copy')->name('plans.copy');
     Route::post('plans/batch_action', 'PlanController@batchAction')->name('plans.batch_action');
 
@@ -202,6 +213,12 @@
     Route::post('plans/{plan}/update-credit-price', 'PlanController@updateCreditPrice')->name('plans.settings.update-credit-price');
     Route::get('plans/{plan}/add-credit-price-field', 'PlanController@addCreditPriceField')->name('plans.settings.add-credit-price-field');
     Route::post('plans/{plan}/delete-credit-price/{field_id}', 'PlanController@deleteCreditPrice')->name('plans.settings.delete-credit-price');
+
+
+    /*Version 3.12*/
+    Route::post('plans/{plan}/coverage-bulk-actions', 'PlanController@coverageBulkActions')->name('plans.coverage-bulk-actions');
+    Route::post('plans/calculate-sms-units', 'PlanController@calculateSMSUnits')->name('plans.calculate.sms.units');
+    Route::post('plans/calculate-sms-price', 'PlanController@calculateSMSPrice')->name('plans.calculate.sms.price');
 
     /*
     |--------------------------------------------------------------------------
@@ -234,7 +251,6 @@
     Route::post('senderid/search', 'SenderIDController@search')->name('senderid.search');
     Route::get('senderid/export', 'SenderIDController@export')->name('senderid.export');
     Route::get('senderid/{senderid}/show', 'SenderIDController@show')->name('senderid.show');
-    Route::post('senderid/{senderid}/active', 'SenderIDController@activeToggle')->name('senderid.active');
     Route::post('senderid/batch_action', 'SenderIDController@batchAction')->name('senderid.batch_action');
     Route::resource('senderid', 'SenderIDController', [
         'only' => ['index', 'create', 'store', 'update', 'destroy'],
@@ -246,6 +262,28 @@
     Route::post('senderid/store-plan', 'SenderIDController@storePlan')->name('senderid.store_plan');
     Route::post('senderid/delete-plan/{plan}', 'SenderIDController@deletePlan')->name('senderid.delete_plan');
     Route::post('senderid/delete-batch-plan', 'SenderIDController@deleteBatchPlan')->name('senderid.delete_batch_plan');
+
+    //Version 3.11
+
+    Route::put('senderid/{senderid}/update-status', 'SenderIDController@updateStatus')->name('senderid.update_status');
+
+    //Version 3.13
+
+    /*
+    |--------------------------------------------------------------------------
+    | Block Sender ID
+    |--------------------------------------------------------------------------
+    |
+    | These routes works with Block Sender IDs.
+    |
+    */
+
+    Route::post('block-senderid/search', 'BlockSenderIdController@search')->name('block-senderid.search');
+    Route::get('block-senderid/export', 'BlockSenderIdController@export')->name('block-senderid.export');
+    Route::post('block-senderid/batch_action', 'BlockSenderIdController@batchAction')->name('block-senderid.batch_action');
+    Route::resource('block-senderid', 'BlockSenderIdController', [
+        'only' => ['index', 'create', 'store', 'destroy'],
+    ]);
 
     /*
     |--------------------------------------------------------------------------
@@ -350,6 +388,9 @@
     /*Version 3.5*/
     Route::post('settings/dlt', 'SettingsController@dlt')->name('settings.dlt');
 
+    /*Version 3.13*/
+    Route::post('settings/gateway-wise-billing', 'SettingsController@gatewayWiseBilling')->name('settings.gateway-wise-billing');
+
 //Language module
     Route::post('languages/{language}/active', 'LanguageController@activeToggle')->name('languages.active');
     Route::get('languages/{language}/download', 'LanguageController@download')->name('languages.download');
@@ -384,16 +425,10 @@
         'only' => ['index', 'update'],
     ]);
 
-//Maintenance Mode
-    Route::get('maintenance-mode', 'SettingsController@maintenanceMode')->name('settings.maintenance_mode');
-
 //update application
     Route::get('update-application', 'SettingsController@updateApplication')->name('settings.update_application');
     Route::post('update-application', 'SettingsController@postUpdateApplication');
     Route::get('check-available-update', 'SettingsController@checkAvailableUpdate')->name('settings.check_update');
-
-//Plugins
-    Route::get('plugins', 'PluginsController@plugins')->name('plugins');
 
     Route::post('invoices/search', 'InvoiceController@search')->name('invoices.search');
     Route::get('invoices/{invoice}/view', 'InvoiceController@view')->name('invoices.view');
@@ -460,7 +495,6 @@
     */
 
     Route::post('templates/search', 'TemplateController@search')->name('templates.search');
-    Route::get('templates/export', 'TemplateController@export')->name('templates.export');
     Route::get('templates/{template}/show', 'TemplateController@show')->name('templates.show');
     Route::post('templates/{template}/active', 'TemplateController@activeToggle')->name('templates.active');
     Route::post('templates/batch_action', 'TemplateController@batchAction')->name('templates.batch_action');
@@ -485,3 +519,71 @@
     Route::resource('announcements', 'AnnouncementsController', [
         'only' => ['index', 'create', 'store', 'update', 'destroy'],
     ]);
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tax Settings
+    |--------------------------------------------------------------------------
+    |
+    |
+    |
+    */
+    Route::delete('tax/remove/{code}', 'TaxController@removeCountry')->name('tax.remove_country');
+    Route::match(['get', 'post'], 'tax/add', 'TaxController@addTax')->name('tax.add_tax');
+    Route::get('tax/countries', 'TaxController@countries')->name('tax.countries');
+    Route::match(['get', 'post'], 'tax/settings', 'TaxController@settings')->name('tax.settings');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Privacy Policy and Terms of Use
+    |--------------------------------------------------------------------------
+    |
+    |
+    |
+    */
+    Route::get('terms-of-use', 'SettingsController@termsOfUse')->name('settings.terms-of-use');
+    Route::post('terms-of-use', 'SettingsController@postTermsOfUse');
+    Route::get('privacy-policy', 'SettingsController@privacyPolicy')->name('settings.privacy-policy');
+    Route::post('privacy-policy', 'SettingsController@postPrivacyPolicy');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | maintenance-mode
+    |--------------------------------------------------------------------------
+    |
+    |
+    |
+    */
+    Route::get('maintenance-mode', 'SettingsController@maintenanceMode')->name('settings.maintenance-mode');
+    Route::post('maintenance-mode', 'SettingsController@postMaintenanceMode');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | AI Settings
+    |--------------------------------------------------------------------------
+    |
+    | Working with OpenAI API.
+    |
+    */
+    Route::get('ai-settings', 'SettingsController@aiSettings')->name('settings.ai-settings');
+    Route::post('ai-settings', 'SettingsController@postAiSettings');
+    Route::post('ai-settings-toggle', 'SettingsController@toggleAiSettings')->name('settings.ai-settings.toggle');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Plugins
+    |--------------------------------------------------------------------------
+    |
+    | These routes are used to manage plugins.
+    |
+    */
+    Route::get('plugins', 'PluginsController@plugins')->name('plugins');
+    Route::get('install-plugin', 'PluginsController@install')->name('plugins.install');
+    Route::post('install-plugin', 'PluginsController@upload');
+    Route::post('plugins/{plugin}/{action}', 'PluginsController@action')->name('plugins.action');
+

@@ -1,5 +1,5 @@
 @php
-    $configData = Helper::applClasses();
+    use App\Helpers\Helper;$configData = Helper::applClasses();
 @endphp
 @extends('layouts/fullLayoutMaster')
 

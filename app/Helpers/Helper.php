@@ -4,17 +4,22 @@
 
     namespace App\Helpers;
 
+    use App\Library\StringHelper;
+    use App\Library\Tool;
     use App\Models\AppConfig;
     use App\Models\Contacts;
     use App\Models\Language;
+    use Closure;
     use DateTime;
     use DateTimeZone;
     use Exception;
     use Illuminate\Contracts\Foundation\Application;
     use Illuminate\Contracts\Translation\Translator;
     use Illuminate\Http\Request;
+    use Illuminate\Support\Facades\Cache;
     use Illuminate\Support\Facades\Config;
     use Illuminate\Support\Facades\DB;
+    use Illuminate\Support\Facades\File;
     use Illuminate\Support\Facades\Gate;
     use Illuminate\Support\Facades\Session;
 
@@ -611,6 +616,14 @@
                                 'access' => 'manage currencies',
                                 'icon'   => 'dollar-sign',
                             ],
+                            [
+                                'url'    => url(config('app.admin_path') . '/tax/settings'),
+                                'slug'   => config('app.admin_path') . '/tax/settings',
+                                'name'   => 'Tax Settings',
+                                'i18n'   => 'Tax Settings',
+                                'access' => 'manage tax',
+                                'icon'   => 'percent',
+                            ],
                         ],
                     ],
                     [
@@ -662,17 +675,6 @@
                                 'access' => 'view templates',
                                 'icon'   => 'bookmark',
                             ],
-
-                            /*Version 3.5 END*/
-
-                            //                                        [
-                            //                                                "url"    => url(config('app.admin_path')."/tags"),
-                            //                                                'slug'   => config('app.admin_path')."/tags",
-                            //                                                "name"   => "Template Tags",
-                            //                                                "i18n"   => "Template Tags",
-                            //                                                "access" => "view tags",
-                            //                                                "icon"   => "tag",
-                            //                                        ],
                         ],
                     ],
                     [
@@ -680,7 +682,7 @@
                         'name'    => 'Security',
                         'i18n'    => 'Security',
                         'icon'    => 'shield',
-                        'access'  => 'view blacklist|view spam_word',
+                        'access'  => 'view blacklist|view spam_word|view blocked_senderids',
                         'submenu' => [
                             [
                                 'url'    => url(config('app.admin_path') . '/blacklists'),
@@ -697,6 +699,14 @@
                                 'i18n'   => 'Spam Word',
                                 'access' => 'view spam_word',
                                 'icon'   => 'x-square',
+                            ],
+                            [
+                                'url'    => url(config('app.admin_path') . '/block-senderid'),
+                                'slug'   => config('app.admin_path') . '/block-senderid',
+                                'name'   => 'Block Sender ID',
+                                'i18n'   => 'Block Sender ID',
+                                'access' => 'view block_senderid',
+                                'icon'   => 'slash',
                             ],
                         ],
                     ],
@@ -730,7 +740,7 @@
                         'name'    => 'Settings',
                         'i18n'    => 'Settings',
                         'icon'    => 'settings',
-                        'access'  => 'general settings|view languages|view payment_gateways|view email_templates|manage update_application',
+                        'access'  => 'general settings|view languages|view payment_gateways|view email_templates|manage update_application|manage maintenance_mode|manage ai_settings',
                         'submenu' => [
                             [
                                 'url'    => url(config('app.admin_path') . '/settings'),
@@ -747,6 +757,14 @@
                                 'i18n'   => 'Countries',
                                 'access' => 'general settings',
                                 'icon'   => 'map-pin',
+                            ],
+                            [
+                                'url'    => url(config('app.admin_path') . '/ai-settings'),
+                                'slug'   => config('app.admin_path') . '/ai-settings',
+                                'name'   => 'AI Settings',
+                                'i18n'   => 'AI Settings',
+                                'access' => 'manage ai_settings',
+                                'icon'   => 'zap',
                             ],
                             [
                                 'url'    => url(config('app.admin_path') . '/languages'),
@@ -771,6 +789,30 @@
                                 'i18n'   => 'Email Templates',
                                 'access' => 'view email_templates',
                                 'icon'   => 'mail',
+                            ],
+                            [
+                                'url'    => url(config('app.admin_path') . '/terms-of-use'),
+                                'slug'   => config('app.admin_path') . '/terms-of-use',
+                                'name'   => 'Terms Of Use',
+                                'i18n'   => 'Terms Of Use',
+                                'access' => 'general settings',
+                                'icon'   => 'file-text',
+                            ],
+                            [
+                                'url'    => url(config('app.admin_path') . '/privacy-policy'),
+                                'slug'   => config('app.admin_path') . '/privacy-policy',
+                                'name'   => 'Privacy Policy',
+                                'i18n'   => 'Privacy Policy',
+                                'access' => 'general settings',
+                                'icon'   => 'shield',
+                            ],
+                            [
+                                'url'    => url(config('app.admin_path') . '/maintenance-mode'),
+                                'slug'   => config('app.admin_path') . '/maintenance-mode',
+                                'name'   => 'Maintenance Mode',
+                                'i18n'   => 'Maintenance Mode',
+                                'access' => 'manage maintenance_mode',
+                                'icon'   => 'alert-triangle',
                             ],
                             [
                                 'url'    => url(config('app.admin_path') . '/update-application'),
@@ -815,6 +857,32 @@
                             ],
                         ],
                     ],
+
+                    [
+                        'url'     => '',
+                        'name'    => 'Plugins',
+                        'i18n'    => 'Plugins',
+                        'icon'    => 'package',
+                        'access'  => 'view plugins|install plugins|update plugins|delete plugins',
+                        'submenu' => [
+                            [
+                                'url'    => url(config('app.admin_path') . '/install-plugin'),
+                                'slug'   => config('app.admin_path') . '/install-plugin',
+                                'name'   => 'Add Plugin',
+                                'i18n'   => 'Add Plugin',
+                                'access' => 'install plugins',
+                                'icon'   => 'plus-square',
+                            ],
+                            [
+                                'url'    => url(config('app.admin_path') . '/plugins'),
+                                'slug'   => config('app.admin_path') . '/plugins',
+                                'name'   => 'All Plugins',
+                                'i18n'   => 'All Plugins',
+                                'access' => 'view plugins',
+                                'icon'   => 'package',
+                            ],
+                        ],
+                    ],
                     [
                         'url'    => url(config('app.admin_path') . '/invoices'),
                         'slug'   => config('app.admin_path') . '/invoices',
@@ -831,14 +899,6 @@
                         'icon'   => 'grid',
                         'access' => 'general settings',
                     ],
-                    //                        [
-                    //                                "url"    => url(config('app.admin_path')."/plugins"),
-                    //                                'slug'   => config('app.admin_path')."/plugins",
-                    //                                "name"   => "Plugins",
-                    //                                "i18n"   => "Plugins",
-                    //                                "icon"   => "package",
-                    //                                "access" => "general settings",
-                    //                        ],
                 ],
                 'customer' => [
                     [
@@ -1125,7 +1185,7 @@
                         'name'    => 'Reports',
                         'i18n'    => 'Reports',
                         'icon'    => 'bar-chart-2',
-                        'access'  => 'view_reports',
+                        'access'  => 'view_reports|sms_campaign_builder|voice_campaign_builder|mms_campaign_builder|whatsapp_campaign_builder|otp_campaign_builder|viber_campaign_builder',
                         'submenu' => [
                             [
                                 'url'    => url('reports/analyze'),
@@ -1147,7 +1207,7 @@
                                 'slug'   => 'reports/campaigns',
                                 'name'   => 'Campaigns',
                                 'i18n'   => 'Campaigns',
-                                'access' => 'view_reports',
+                                'access' => 'sms_campaign_builder',
                                 'icon'   => 'pie-chart',
                             ],
                         ],
@@ -1497,7 +1557,7 @@
                 }
 
                 if (preg_match('/http:\/\//i', $arg)) {
-                    throw new Exception('Path contains http://! Use `join_url` instead. Error for ' . implode('/', func_get_args()));
+                    throw new Exception('Path contains https://! Use `join_url` instead. Error for ' . implode('/', func_get_args()));
                 }
 
                 if ($arg !== '') {
@@ -1593,6 +1653,134 @@
         public static function db_quote($value)
         {
             return DB::connection()->getPdo()->quote($value);
+        }
+
+        /**
+         * @throws Exception
+         */
+        public static function with_cache_lock(string $resourceKey, Closure $task, int $timeout = 15, $lockTime = null, Closure $waitTimeoutCallback = null)
+        {
+            $defaultLockTime = 10;
+            $lock            = Cache::lock($resourceKey, $lockTime ?: $defaultLockTime);
+            $start           = time();
+
+            $checkTimeoutFunc = function ($startTime, $timeoutDuration) {
+                return (time() - $startTime > $timeoutDuration);
+            };
+
+            while (true) {
+                if ($checkTimeoutFunc($start, $timeout)) {
+                    if (is_null($waitTimeoutCallback)) {
+                        throw new Exception('Timeout getting cache lock for: ' . $resourceKey);
+                    } else {
+                        $waitTimeoutCallback();
+                        break;
+                    }
+                }
+
+                if ($lock->get()) {
+                    // $waitTime = floor(microtime(true)*1000)/1000 - $startmili;
+                    // echo "Got lock after {$waitTime}\n";
+
+                    try {
+                        $task();
+                    } finally {
+                        // In case of Exception, lock is automatically release with cache driver "array"
+                        // However, with "redis" driver, need explicitly release it
+                        $lock->release();
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        public static function paginate_query($query, $perPage, $orderBy, Closure $callback, $maxPageToLoad = null)
+        {
+            $count = $query->count();
+            $pages = (int) ceil($count / $perPage);
+
+            for ($page = 1; $page <= $pages && (is_null($maxPageToLoad) || $page <= $maxPageToLoad); $page += 1) {
+                $offset = ($page - 1) * $perPage;
+
+                $callback($page, $query->orderBy($orderBy)->limit($perPage)->offset($offset));
+            }
+        }
+
+        /**
+         * Return the amount to be sent to Stripe in the currency's smallest unit
+         *
+         * @param float  $price the price to convert
+         * @param string $currency the currency to convert to
+         *
+         * @return int the amount in the currency's smallest unit
+         */
+
+        public static function getStripeAmount(float $price, string $currency)
+        {
+            $zeroDecimalCurrencies = ['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
+
+            return in_array(strtoupper($currency), $zeroDecimalCurrencies)
+                ? (int) $price
+                : (int) round($price * 100);
+        }
+
+        /**
+         * @throws Exception
+         */
+        public static function generatePublicPath($absPath, $withHost = false)
+        {
+            // Notice: $relativePath must be relative to storage/ folder
+            // then $relativePath should be "app/sub/example.png"
+
+            if (empty(trim($absPath))) {
+                throw new Exception('Empty path');
+            }
+
+            $excludeBase = storage_path();
+            $pos         = strpos($absPath, $excludeBase); // Expect pos to be exactly 0
+
+            if ($pos === false) {
+                throw new Exception(sprintf("File '%s' cannot be made public, only files under storage/ folder can", $absPath));
+            }
+
+            if ($pos != 0) {
+                throw new Exception(sprintf("Invalid path '%s', cannot make it public", $absPath));
+            }
+
+            // Do not use string replace, as path parts may occur more than once
+            // For example: abc/xyz/abc/xyz...
+            $relativePath = substr($absPath, strlen($excludeBase) + 1);
+
+            $dirname        = dirname($relativePath);
+            $basename       = basename($relativePath);
+            $encodedDirname = StringHelper::base64UrlEncode($dirname);
+
+            // If Laravel is under a subdirectory
+            $subdirectory = getAppSubdirectory();
+
+            if (empty($subdirectory) || $withHost) {
+
+                $dirname = StringHelper::base64UrlDecode($dirname);
+                $absPath = storage_path(self::join_paths($dirname, $basename));
+
+                if (File::exists($absPath)) {
+                    $mimetype = Tool::getFileType($absPath);
+                    return response()->file($absPath, array(
+                        'Content-Type' => $mimetype,
+                        'Content-Length' => filesize($absPath),
+                    ));
+                } else {
+                    abort(404);
+                }
+
+            } else {
+                // Make sure the $subdirectory has a leading slash ('/')
+                $subdirectory = self::join_paths('/', $subdirectory);
+                $url          = self::join_paths($subdirectory, route('public_assets', ['dirname' => $encodedDirname, 'basename' => $basename], $withHost));
+            }
+
+            return $url;
         }
 
     }

@@ -13,16 +13,16 @@
     <link rel="stylesheet" href="{{ asset(mix('css/base/plugins/forms/pickers/form-flat-pickr.css')) }}">
 
     <style>
-        .customized_select2 .select2-selection--multiple {
+        .customized_select2 .select2-selection--multiple,
+        .customized_select2 .select2-selection--single,
+        .input_sender_id {
             border-left: 0;
             border-radius: 0 4px 4px 0;
             min-height: 2.75rem !important;
         }
 
-        .customized_select2 .select2-selection--single, .input_sender_id {
-            border-left: 0;
-            border-radius: 0 4px 4px 0;
-            min-height: 2.75rem !important;
+        .input-group > div.position-relative {
+            flex-grow: 1;
         }
     </style>
 
@@ -72,7 +72,7 @@
                                                 <label for="sending_server" class="form-label required">{{ __('locale.labels.sending_server') }}</label>
                                                 <select class="select2 form-select" name="sending_server" id="sending_server">
                                                     @foreach($sendingServers as $server)
-                                                        @if(isset($server->sendingServer) && $server->sendingServer->voice)
+                                                        @if(isset($server->sendingServer) && $server->sendingServer->status == 1 && $server->sendingServer->voice)
                                                             <option value="{{$server->sendingServer->id}}"> {{ $server->sendingServer->name }}</option>
                                                         @endif
                                                     @endforeach
@@ -86,6 +86,7 @@
 
                                     @endif
 
+
                                     @can('view_sender_id')
                                         @if(auth()->user()->customer->getOption('sender_id_verification') == 'yes')
                                             <div class="col-12">
@@ -93,17 +94,26 @@
                                             </div>
                                             <div class="col-md-6 col-12 customized_select2">
                                                 <div class="mb-1">
-                                                    <label for="sender_id_check" class="form-label">{{ __('locale.labels.sender_id') }}</label>
+                                                    <label for="sender_id_check"
+                                                           class="form-label">{{ __('locale.labels.sender_id') }}
+                                                        <a class="text-success text-decoration-underline mx-1 text-uppercase cursor-pointer text"
+                                                           href="{{ route('customer.senderid.request') }}"
+                                                           target="__blank">{{ __('locale.labels.request_new') }}</a>
+                                                    </label>
                                                     <div class="input-group">
                                                         <div class="input-group-text">
                                                             <div class="form-check">
-                                                                <input type="radio" class="form-check-input sender_id" name="originator" checked value="sender_id" id="sender_id_check"/>
-                                                                <label class="form-check-label" for="sender_id_check"></label>
+                                                                <input type="radio" class="form-check-input sender_id"
+                                                                       name="originator" checked value="sender_id"
+                                                                       id="sender_id_check" />
+                                                                <label class="form-check-label"
+                                                                       for="sender_id_check"></label>
                                                             </div>
                                                         </div>
 
                                                         <div style="width: 17rem">
-                                                            <select class="form-select select2" id="sender_id" name="sender_id[]">
+                                                            <select class="form-select select2" id="sender_id"
+                                                                    name="sender_id[]">
                                                                 @foreach($sender_ids as $sender_id)
                                                                     <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
                                                                 @endforeach
@@ -117,19 +127,35 @@
                                                 <div class="col-md-6 col-12 customized_select2">
 
                                                     <div class="mb-1">
-                                                        <label for="sender_id" class="form-label">{{ __('locale.labels.sender_id') }}</label>
+                                                        <label for="sender_id"
+                                                               class="form-label">{{ __('locale.labels.sender_id') }}
+                                                            <span class="text-success font-small-1 text-uppercase text">
+                                                                ({{ __('locale.labels.select_one_or_insert_your_own') }})
+                                                            </span>
+                                                        </label>
                                                         <div class="input-group">
                                                             <div class="input-group-text">
                                                                 <div class="form-check">
-                                                                    <input type="radio" class="form-check-input sender_id" name="originator" checked value="sender_id" id="sender_id_check"/>
-                                                                    <label class="form-check-label" for="sender_id_check"></label>
+                                                                    <input type="radio"
+                                                                           class="form-check-input sender_id"
+                                                                           name="originator" checked value="sender_id"
+                                                                           id="sender_id_check" />
+                                                                    <label class="form-check-label"
+                                                                           for="sender_id_check"></label>
                                                                 </div>
                                                             </div>
 
                                                             <div style="width: 17rem">
-                                                                <input type="text" id="sender_id"
-                                                                       class="form-control input_sender_id @error('sender_id') is-invalid @enderror"
-                                                                       name="sender_id[]">
+                                                                <select class="form-select max-length input_sender_id"
+                                                                        multiple
+                                                                        id="sender_id_custom"
+                                                                        name="sender_id[]">
+                                                                    @if(isset($sender_ids))
+                                                                        @foreach($sender_ids as $sender_id)
+                                                                            <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
+                                                                        @endforeach
+                                                                    @endif
+                                                                </select>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -138,10 +164,25 @@
                                             @else
                                                 <div class="col-12">
                                                     <div class="mb-1">
-                                                        <label for="sender_id" class="form-label">{{__('locale.labels.sender_id')}}</label>
-                                                        <input type="text" id="sender_id"
-                                                               class="form-control @error('sender_id') is-invalid @enderror"
-                                                               name="sender_id[]">
+                                                        <label for="sender_id"
+                                                               class="form-label">{{__('locale.labels.sender_id')}}
+
+                                                            <span class="text-success font-small-1 text-uppercase text">
+                                                                ({{ __('locale.labels.select_one_or_insert_your_own') }})
+                                                            </span>
+
+                                                        </label>
+                                                        <select class="form-select max-length input_sender_id"
+                                                                multiple
+                                                                id="sender_id_custom"
+                                                                name="sender_id[]">
+                                                            @if(isset($sender_ids))
+                                                                @foreach($sender_ids as $sender_id)
+                                                                    <option value="{{$sender_id->sender_id}}"> {{ $sender_id->sender_id }} </option>
+                                                                @endforeach
+                                                            @endif
+
+                                                        </select>
                                                         @error('sender_id')
                                                         <p><small class="text-danger">{{ $message }}</small></p>
                                                         @enderror
@@ -154,17 +195,26 @@
                                     @can('view_numbers')
                                         <div class="col-md-6 col-12 customized_select2">
                                             <div class="mb-1">
-                                                <label for="phone_number" class="form-label">{{ __('locale.menu.Phone Numbers') }}</label>
+                                                <label for="phone_number"
+                                                       class="form-label">{{ __('locale.menu.Phone Numbers') }}
+                                                    <a class="text-success text-decoration-underline mx-1 text-uppercase cursor-pointer text"
+                                                       href="{{ route('customer.numbers.buy') }}"
+                                                       target="__blank">{{ __('locale.labels.request_new') }}</a>
+                                                </label>
                                                 <div class="input-group">
                                                     <div class="input-group-text">
                                                         <div class="form-check">
-                                                            <input type="radio" class="form-check-input phone_number" value="phone_number" name="originator" id="phone_number_check"/>
-                                                            <label class="form-check-label" for="phone_number_check"></label>
+                                                            <input type="radio" class="form-check-input phone_number"
+                                                                   value="phone_number" name="originator"
+                                                                   id="phone_number_check" />
+                                                            <label class="form-check-label"
+                                                                   for="phone_number_check"></label>
                                                         </div>
                                                     </div>
 
                                                     <div style="width: 17rem">
-                                                        <select class="form-select select2" disabled id="phone_number" name="phone_number[]" multiple>
+                                                        <select class="form-select select2" disabled id="phone_number"
+                                                                name="phone_number[]" multiple>
                                                             @foreach($phone_numbers as $number)
                                                                 <option value="{{ $number->number }}"> {{ $number->number }} </option>
                                                             @endforeach
@@ -364,7 +414,20 @@
                 });
             });
 
-            let firstInvalid = $('form').find('.is-invalid').eq(0);
+
+          $("#sender_id_custom").select2({
+            tags: true,  // Allows new values
+            autofocus: true,
+            maximumSelectionLength: 1,
+            language: {
+              maximumSelected: function() {
+                return "{{ __('locale.labels.single_sender_id') }}";
+              }
+            }
+          });
+
+
+          let firstInvalid = $('form').find('.is-invalid').eq(0);
 
             if (firstInvalid.length) {
                 $('body, html').stop(true, true).animate({

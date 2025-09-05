@@ -12,6 +12,7 @@
     use App\Repositories\Contracts\AnnouncementsRepository;
     use App\Repositories\Contracts\AutomationsRepository;
     use App\Repositories\Contracts\BlacklistsRepository;
+    use App\Repositories\Contracts\BlockSenderIDdRepository;
     use App\Repositories\Contracts\CampaignRepository;
     use App\Repositories\Contracts\ContactsRepository;
     use App\Repositories\Contracts\CountriesRepository;
@@ -21,10 +22,12 @@
     use App\Repositories\Contracts\LanguageRepository;
     use App\Repositories\Contracts\PhoneNumberRepository;
     use App\Repositories\Contracts\PlanRepository;
+    use App\Repositories\Contracts\PluginsRepository;
     use App\Repositories\Contracts\RoleRepository;
     use App\Repositories\Contracts\SenderIDRepository;
     use App\Repositories\Contracts\SendingServerRepository;
     use App\Repositories\Contracts\SettingsRepository;
+    use App\Repositories\Contracts\SubAccountRepository;
     use App\Repositories\Contracts\TemplatesRepository;
     use App\Repositories\Contracts\SpamWordRepository;
     use App\Repositories\Contracts\SubscriptionRepository;
@@ -34,6 +37,7 @@
     use App\Repositories\Eloquent\EloquentAnnouncementsRepository;
     use App\Repositories\Eloquent\EloquentAutomationsRepository;
     use App\Repositories\Eloquent\EloquentBlacklistsRepository;
+    use App\Repositories\Eloquent\EloquentBlockSenderIDRepository;
     use App\Repositories\Eloquent\EloquentCampaignRepository;
     use App\Repositories\Eloquent\EloquentContactsRepository;
     use App\Repositories\Eloquent\EloquentCountriesRepository;
@@ -43,10 +47,12 @@
     use App\Repositories\Eloquent\EloquentLanguageRepository;
     use App\Repositories\Eloquent\EloquentPhoneNumberRepository;
     use App\Repositories\Eloquent\EloquentPlanRepository;
+    use App\Repositories\Eloquent\EloquentPluginsRepository;
     use App\Repositories\Eloquent\EloquentRoleRepository;
     use App\Repositories\Eloquent\EloquentSenderIDRepository;
     use App\Repositories\Eloquent\EloquentSendingServerRepository;
     use App\Repositories\Eloquent\EloquentSettingsRepository;
+    use App\Repositories\Eloquent\EloquentSubAccountRepository;
     use App\Repositories\Eloquent\EloquentTemplatesRepository;
     use App\Repositories\Eloquent\EloquentSpamWordRepository;
     use App\Repositories\Eloquent\EloquentSubscriptionRepository;
@@ -57,6 +63,7 @@
     use Illuminate\Cache\NullStore;
     use Illuminate\Database\Eloquent\Builder;
     use Illuminate\Database\Eloquent\Relations\Relation;
+    use Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance;
     use Illuminate\Support\Facades\Cache;
     use Illuminate\Support\Facades\Notification;
     use Illuminate\Support\Facades\URL;
@@ -190,11 +197,28 @@
                 EloquentAnnouncementsRepository::class
             );
 
+
+            /*Version 3.13*/
+            $this->app->bind(
+                BlockSenderIDdRepository::class,
+                EloquentBlockSenderIDRepository::class
+            );
+
+            $this->app->bind(
+                SubAccountRepository::class,
+                EloquentSubAccountRepository::class
+            );
+
+            $this->app->bind(
+                PluginsRepository::class,
+                EloquentPluginsRepository::class
+            );
+
+
             /*Version 3.8*/
             $this->app->singleton(HookManager::class, function () {
                 return new HookManager();
             });
-
         }
 
         /**
@@ -253,6 +277,11 @@
             Notification::extend('sms', function () {
                 return new SMSChannel();
             });
+
+            PreventRequestsDuringMaintenance::except([
+                'maintenance/notify',
+                'maintenance/notify/*',
+            ]);
 
         }
 

@@ -91,8 +91,32 @@
 
             $(window).on("load", function () {
 
-                let $success = '#00db89',
-                    $strok_color = '#b9c3cd';
+                let chartColors = {
+                    column: {
+                        series1: '#826af9',
+                        series2: '#d2b0ff',
+                        bg: '#f8d3ff'
+                    },
+                    success: {
+                        shade_100: '#7eefc7',
+                        shade_200: '#06774f'
+                    },
+                    donut: {
+                        delivered: '#00d4bd',   // Correcting color for delivered
+                        enroute: '#2b9bf4',
+                        expired: '#ffe700',
+                        undelivered: '#ffa1a1',
+                        rejected: '#f64e60',
+                        accepted: '#50cd89',
+                        skipped: '#f64e60',
+                        failed: '#e74c3c'
+                    },
+                    area: {
+                        series3: '#a4f8cd',
+                        series2: '#60f2ca',
+                        series1: '#2bdac7'
+                    }
+                };
 
 
                 // Customer Chart
@@ -110,12 +134,12 @@
                 let smsReports = {
                     chart: {
                         type: 'pie',
-                        height: 285,
+                        height: 350,
                         toolbar: {
                             show: false
                         }
                     },
-                    labels: ["Delivered", "Enroute", "Expired", "Undelivered", "Rejected", "Accepted", "Skipped", "Failed"],
+                    labels: ["{{ __('locale.labels.delivered') }}", "{{ __('locale.labels.enroute') }}", "{{ __('locale.labels.expired') }}", "{{ __('locale.labels.undelivered') }}", "{{ __('locale.labels.rejected') }}", "{{ __('locale.labels.accepted') }}", "{{ __('locale.labels.skipped') }}", "{{ __('locale.labels.failed') }}"],
                     series: [parseInt(Delivered), parseInt(Enroute), parseInt(Expired), parseInt(Undelivered), parseInt(Rejected), parseInt(Accepted), parseInt(Skipped), parseInt(Failed)],
                     dataLabels: {
                         enabled: false
@@ -124,7 +148,16 @@
                     stroke: {
                         width: 4
                     },
-                    colors: ['#4CAF50', '#2196F3', '#F44336', '#FF9800', '#9C27B0', '#00BCD4', '#673AB7', '#E91E63'],
+                    colors: [
+                        chartColors.donut.delivered,
+                        chartColors.donut.enroute,
+                        chartColors.donut.expired,
+                        chartColors.donut.undelivered,
+                        chartColors.donut.rejected,
+                        chartColors.donut.accepted,
+                        chartColors.donut.skipped,
+                        chartColors.donut.failed
+                    ],
                 }
 
                 let customerChart = new ApexCharts(
@@ -135,80 +168,125 @@
                 customerChart.render();
 
 
-                // Goal Overview  Chart
-                // -----------------------------
 
-                let goalChartoptions = {
-                    chart: {
-                        height: 245,
-                        type: 'radialBar',
-                        sparkline: {
-                            enabled: true,
+                let DeliveredPercentage = parseFloat("{{ $reportStatusPercentages['delivered_percentage'] }}").toFixed(2),
+                    EnroutePercentage = parseFloat("{{ $reportStatusPercentages['enroute_percentage'] }}").toFixed(2),
+                    ExpiredPercentage = parseFloat("{{ $reportStatusPercentages['expired_percentage'] }}").toFixed(2),
+                    UndeliveredPercentage = parseFloat("{{ $reportStatusPercentages['undelivered_percentage'] }}").toFixed(2),
+                    RejectedPercentage = parseFloat("{{ $reportStatusPercentages['rejected_percentage'] }}").toFixed(2),
+                    AcceptedPercentage = parseFloat("{{ $reportStatusPercentages['accepted_percentage'] }}").toFixed(2),
+                    SkippedPercentage = parseFloat("{{ $reportStatusPercentages['skipped_percentage'] }}").toFixed(2),
+                    FailedPercentage = parseFloat("{{ $reportStatusPercentages['failed_percentage'] }}").toFixed(2);
+
+
+                let reportsRatio = document.querySelector('#reports-ratio'),
+                    reportsRatioChartConfig = {
+                        chart: {
+                            height: 350,
+                            type: 'donut'
                         },
-                        dropShadow: {
-                            enabled: true,
-                            blur: 3,
-                            left: 1,
-                            top: 1,
-                            opacity: 0.1
+                        legend: {
+                            show: false,
+                            position: 'bottom'
                         },
-                    },
-                    colors: [$success],
-                    plotOptions: {
-                        radialBar: {
-                            offsetY: -10,
-                            startAngle: -150,
-                            endAngle: 150,
-                            hollow: {
-                                size: '77%'
-                            },
-                            track: {
-                                background: $strok_color,
-                                strokeWidth: '50%',
-                            },
-                            dataLabels: {
-                                name: {
-                                    show: false
-                                },
-                                value: {
-                                    offsetY: 18,
-                                    color: $strok_color,
-                                    fontSize: '4rem'
+                        labels: ["{{ __('locale.labels.delivered') }}", "{{ __('locale.labels.enroute') }}", "{{ __('locale.labels.expired') }}", "{{ __('locale.labels.undelivered') }}", "{{ __('locale.labels.rejected') }}", "{{ __('locale.labels.accepted') }}", "{{ __('locale.labels.skipped') }}", "{{ __('locale.labels.failed') }}"],
+                        series: [
+                            parseFloat(DeliveredPercentage),
+                            parseFloat(EnroutePercentage),
+                            parseFloat(ExpiredPercentage),
+                            parseFloat(UndeliveredPercentage),
+                            parseFloat(RejectedPercentage),
+                            parseFloat(AcceptedPercentage),
+                            parseFloat(SkippedPercentage),
+                            parseFloat(FailedPercentage)
+                        ],
+                        colors: [
+                            chartColors.donut.delivered,
+                            chartColors.donut.enroute,
+                            chartColors.donut.expired,
+                            chartColors.donut.undelivered,
+                            chartColors.donut.rejected,
+                            chartColors.donut.accepted,
+                            chartColors.donut.skipped,
+                            chartColors.donut.failed
+                        ],
+                        dataLabels: {
+                            enabled: false,
+                            formatter: function (val, opt) {
+                                return parseFloat(val).toFixed(2) + '%';
+                            }
+                        },
+                        plotOptions: {
+                            pie: {
+                                donut: {
+                                    labels: {
+                                        show: true,
+                                        name: {
+                                            fontSize: '2rem',
+                                            fontFamily: 'Montserrat'
+                                        },
+                                        value: {
+                                            fontSize: '1rem',
+                                            fontFamily: 'Montserrat',
+                                            formatter: function (val) {
+                                                return parseInt(val) + '%';
+                                            }
+                                        },
+                                        total: {
+                                            show: true,
+                                            fontSize: '1.5rem',
+                                            label: '{{ __('locale.labels.delivered') }}',
+                                            formatter: function (w) {
+                                                // You can customize the total here
+                                                return parseFloat(DeliveredPercentage) + '%';
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    },
-                    fill: {
-                        type: 'gradient',
-                        gradient: {
-                            shade: 'dark',
-                            type: 'horizontal',
-                            shadeIntensity: 0.5,
-                            gradientToColors: ['#00b5b5'],
-                            inverseColors: true,
-                            opacityFrom: 1,
-                            opacityTo: 1,
-                            stops: [0, 100]
                         },
-                    },
-                    series: [" {{ round($campaign->readCache('DeliveredCount') / $campaign->readCache('ContactCount') * 100)  }} "],
-                    stroke: {
-                        lineCap: 'round'
-                    },
-                    grid: {
-                        padding: {
-                            bottom: 30
-                        }
-                    }
+                        responsive: [
+                            {
+                                breakpoint: 992,
+                                options: {
+                                    chart: {
+                                        height: 380
+                                    }
+                                }
+                            },
+                            {
+                                breakpoint: 576,
+                                options: {
+                                    chart: {
+                                        height: 320
+                                    },
+                                    plotOptions: {
+                                        pie: {
+                                            donut: {
+                                                labels: {
+                                                    show: true,
+                                                    name: {
+                                                        fontSize: '1.5rem'
+                                                    },
+                                                    value: {
+                                                        fontSize: '1rem'
+                                                    },
+                                                    total: {
+                                                        fontSize: '1.5rem'
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        ]
+                    };
 
+                if (typeof reportsRatio !== 'undefined' && reportsRatio !== null) {
+                    let reportsRatioChart = new ApexCharts(reportsRatio, reportsRatioChartConfig);
+                    reportsRatioChart.render();
                 }
-
-                let goalChart = new ApexCharts(
-                    document.querySelector("#goal-overview-chart"),
-                    goalChartoptions
-                );
-
-                goalChart.render();
 
 
             });
@@ -244,6 +322,12 @@
                         rtl: isRtl
                     });
                 }
+
+
+              // Fix: Replace icons after redraw
+              setTimeout(() => {
+                feather.replace();
+              }, 100); // slight delay to ensure DOM update completes
             }
 
             // init table dom
@@ -267,6 +351,7 @@
                     {"data": "created_at"},
                     {"data": "from"},
                     {"data": "to"},
+                    {"data": "sms_count"},
                     {"data": "cost"},
                     {"data": "customer_status"},
                     {"data": "action", orderable: false, searchable: false}

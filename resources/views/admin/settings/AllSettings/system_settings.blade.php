@@ -30,70 +30,112 @@
                                 {{-- Gerenal --}}
                                 @can('general settings')
                                     <li class="nav-item">
-                                        <a class="nav-link @if (old('tab') == 'general' || old('tab') == null) active @endif" id="general-tab-justified" data-bs-toggle="tab" href="#general" role="tab"
-                                           aria-controls="general" aria-selected="true"><i data-feather="settings" class="primary"></i> {{ __('locale.labels.general') }}</a>
+                                        <a class="nav-link @if (old('tab') == 'general' || old('tab') == null) active @endif"
+                                           id="general-tab-justified" data-bs-toggle="tab" href="#general" role="tab"
+                                           aria-controls="general" aria-selected="true"><i data-feather="settings"
+                                                                                           class="primary"></i> {{ __('locale.labels.general') }}
+                                        </a>
                                     </li>
                                 @endcan
 
                                 {{-- system email --}}
                                 @can('system_email settings')
                                     <li class="nav-item">
-                                        <a class="nav-link {{ old('tab') == 'system_email' ? 'active':null }}" id="system-email-tab-justified" data-bs-toggle="tab" href="#system-email" role="tab"
-                                           aria-controls="system-email" aria-selected="true"><i data-feather="mail" class="primary"></i> {{ __('locale.labels.system_email') }}</a>
+                                        <a class="nav-link {{ old('tab') == 'system_email' ? 'active':null }}"
+                                           id="system-email-tab-justified" data-bs-toggle="tab" href="#system-email"
+                                           role="tab"
+                                           aria-controls="system-email" aria-selected="true"><i data-feather="mail"
+                                                                                                class="primary"></i> {{ __('locale.labels.system_email') }}
+                                        </a>
                                     </li>
                                 @endcan
 
                                 {{-- authentication --}}
                                 @can('authentication settings')
                                     <li class="nav-item">
-                                        <a class="nav-link {{ old('tab') == 'authentication' ? 'active':null }}" id="authentication-tab-justified" data-bs-toggle="tab" href="#authentication" role="tab"
-                                           aria-controls="authentication" aria-selected="true"><i data-feather="lock" class="primary"></i> {{ __('locale.labels.authentication') }}</a>
+                                        <a class="nav-link {{ old('tab') == 'authentication' ? 'active':null }}"
+                                           id="authentication-tab-justified" data-bs-toggle="tab" href="#authentication"
+                                           role="tab"
+                                           aria-controls="authentication" aria-selected="true"><i data-feather="lock"
+                                                                                                  class="primary"></i> {{ __('locale.labels.authentication') }}
+                                        </a>
                                     </li>
 
                                     <li class="nav-item">
-                                        <a class="nav-link {{ old('tab') == 'permissions' ? 'active':null }}" id="permissions-tab-justified" data-bs-toggle="tab" href="#permissions" role="tab"
-                                           aria-controls="permissions" aria-selected="true"><i data-feather="users" class="primary"></i> {{ __('locale.permission.customer_permissions') }}</a>
+                                        <a class="nav-link {{ old('tab') == 'permissions' ? 'active':null }}"
+                                           id="permissions-tab-justified" data-bs-toggle="tab" href="#permissions"
+                                           role="tab"
+                                           aria-controls="permissions" aria-selected="true"><i data-feather="users"
+                                                                                               class="primary"></i> {{ __('locale.permission.customer_permissions') }}
+                                        </a>
                                     </li>
                                 @endcan
 
                                 {{-- notifications --}}
                                 @can('notifications settings')
                                     <li class="nav-item">
-                                        <a class="nav-link {{ old('tab') == 'notifications' ? 'active':null }}" id="notifications-tab-justified" data-bs-toggle="tab" href="#notifications" role="tab"
-                                           aria-controls="notifications" aria-selected="true"><i data-feather="bell" class="primary"></i> {{ __('locale.labels.notifications') }}</a>
+                                        <a class="nav-link {{ old('tab') == 'notifications' ? 'active':null }}"
+                                           id="notifications-tab-justified" data-bs-toggle="tab" href="#notifications"
+                                           role="tab"
+                                           aria-controls="notifications" aria-selected="true"><i data-feather="bell"
+                                                                                                 class="primary"></i> {{ __('locale.labels.notifications') }}
+                                        </a>
                                     </li>
                                 @endcan
 
                                 {{-- pusher --}}
                                 @can('pusher settings')
                                     <li class="nav-item">
-                                        <a class="nav-link {{ old('tab') == 'pusher' ? 'active':null }}" id="pusher-tab-justified" data-bs-toggle="tab" href="#pusher" role="tab"
-                                           aria-controls="pusher" aria-selected="true"><i data-feather="message-square" class="primary"></i> {{ __('locale.labels.pusher') }}</a>
+                                        <a class="nav-link {{ old('tab') == 'pusher' ? 'active':null }}"
+                                           id="pusher-tab-justified" data-bs-toggle="tab" href="#pusher" role="tab"
+                                           aria-controls="pusher" aria-selected="true"><i data-feather="message-square"
+                                                                                          class="primary"></i> {{ __('locale.labels.pusher') }}
+                                        </a>
                                     </li>
                                 @endcan
 
                                 {{-- DLT --}}
                                 @can('general settings')
                                     <li class="nav-item">
-                                        <a class="nav-link {{ old('tab') == 'dlt' ? 'active':null }}" id="dlt-tab-justified" data-bs-toggle="tab" href="#dlt" role="tab"
-                                           aria-controls="dlt" aria-selected="true"><i data-feather="file-text" class="primary"></i> {{ __('locale.labels.dlt') }}</a>
+                                        <a class="nav-link {{ old('tab') == 'dlt' ? 'active':null }}"
+                                           id="dlt-tab-justified" data-bs-toggle="tab" href="#dlt" role="tab"
+                                           aria-controls="dlt" aria-selected="true"><i data-feather="file-text"
+                                                                                       class="primary"></i> {{ __('locale.labels.dlt') }}
+                                        </a>
                                     </li>
                                 @endcan
 
                                 {{-- Background job --}}
                                 @can('view background_jobs')
                                     <li class="nav-item">
-                                        <a class="nav-link {{ old('tab') == 'cron_job' ? 'active':null }}" id="cron-job-tab-justified" data-bs-toggle="tab" href="#cron-job" role="tab"
-                                           aria-controls="cron-job" aria-selected="true"><i data-feather="clock" class="primary"></i> {{ __('locale.labels.cron_job') }}</a>
+                                        <a class="nav-link {{ old('tab') == 'cron_job' ? 'active':null }}"
+                                           id="cron-job-tab-justified" data-bs-toggle="tab" href="#cron-job" role="tab"
+                                           aria-controls="cron-job" aria-selected="true"><i data-feather="clock"
+                                                                                            class="primary"></i> {{ __('locale.labels.cron_job') }}
+                                        </a>
                                     </li>
                                 @endcan
+
+{{--                                @can('manage gateway_wise_billing')--}}
+{{--                                    --}}{{-- Gateway Wise Billing --}}
+{{--                                    <li class="nav-item">--}}
+{{--                                        <a class="nav-link {{ old('tab') == 'gateway_wise_billing' ? 'active':null }}"--}}
+{{--                                           id="gateway-wise-billing-tab-justified" data-bs-toggle="tab"--}}
+{{--                                           href="#gateway-wise-billing" role="tab"--}}
+{{--                                           aria-controls="gateway-wise-billing" aria-selected="true"><i--}}
+{{--                                                    data-feather="send" class="primary"></i> {{__('locale.permission.gateway_wise_billing')}}</a>--}}
+{{--                                    </li>--}}
+{{--                                @endcan--}}
 
                                 {{-- License --}}
                                 @if(config('app.stage') != 'demo')
                                     @can('view purchase_code')
                                         <li class="nav-item {{ old('tab') == 'license' ? 'active':null }}">
-                                            <a class="nav-link" id="license-tab-justified" data-bs-toggle="tab" href="#license" role="tab"
-                                               aria-controls="license" aria-selected="true"><i data-feather="file-text" class="primary"></i> {{ __('locale.labels.license') }}</a>
+                                            <a class="nav-link" id="license-tab-justified" data-bs-toggle="tab"
+                                               href="#license" role="tab"
+                                               aria-controls="license" aria-selected="true"><i data-feather="file-text"
+                                                                                               class="primary"></i> {{ __('locale.labels.license') }}
+                                            </a>
                                         </li>
                                     @endcan
                                 @endif
@@ -108,7 +150,8 @@
 
                                 {{-- Gerenal --}}
                                 @can('general settings')
-                                    <div class="tab-pane @if (old('tab') == 'general' || old('tab') == null) active @endif" id="general" role="tabpanel" aria-labelledby="general-tab-justified">
+                                    <div class="tab-pane @if (old('tab') == 'general' || old('tab') == null) active @endif"
+                                         id="general" role="tabpanel" aria-labelledby="general-tab-justified">
                                         @include('admin.settings.AllSettings._general')
                                     </div>
                                 @endcan
@@ -116,32 +159,39 @@
 
                                 {{-- system email --}}
                                 @can('system_email settings')
-                                    <div class="tab-pane {{ old('tab') == 'system_email' ? 'active':null }}" id="system-email" role="tabpanel" aria-labelledby="system-email-tab-justified">
+                                    <div class="tab-pane {{ old('tab') == 'system_email' ? 'active':null }}"
+                                         id="system-email" role="tabpanel" aria-labelledby="system-email-tab-justified">
                                         @include('admin.settings.AllSettings._system_email')
                                     </div>
                                 @endcan
 
                                 {{-- authentication --}}
                                 @can('authentication settings')
-                                    <div class="tab-pane {{ old('tab') == 'authentication' ? 'active':null }}" id="authentication" role="tabpanel" aria-labelledby="authentication-tab-justified">
+                                    <div class="tab-pane {{ old('tab') == 'authentication' ? 'active':null }}"
+                                         id="authentication" role="tabpanel"
+                                         aria-labelledby="authentication-tab-justified">
                                         @include('admin.settings.AllSettings._authentication')
                                     </div>
 
-                                    <div class="tab-pane {{ old('tab') == 'permissions' ? 'active':null }}" id="permissions" role="tabpanel" aria-labelledby="permissions-tab-justified">
+                                    <div class="tab-pane {{ old('tab') == 'permissions' ? 'active':null }}"
+                                         id="permissions" role="tabpanel" aria-labelledby="permissions-tab-justified">
                                         @include('admin.settings.AllSettings._permissions')
                                     </div>
                                 @endcan
 
                                 {{-- notifications --}}
                                 @can('notifications settings')
-                                    <div class="tab-pane {{ old('tab') == 'notifications' ? 'active':null }}" id="notifications" role="tabpanel" aria-labelledby="notifications-tab-justified">
+                                    <div class="tab-pane {{ old('tab') == 'notifications' ? 'active':null }}"
+                                         id="notifications" role="tabpanel"
+                                         aria-labelledby="notifications-tab-justified">
                                         @include('admin.settings.AllSettings._notifications')
                                     </div>
                                 @endcan
 
                                 {{-- pusher --}}
                                 @can('pusher settings')
-                                    <div class="tab-pane {{ old('tab') == 'pusher' ? 'active':null }}" id="pusher" role="tabpanel" aria-labelledby="pusher-tab-justified">
+                                    <div class="tab-pane {{ old('tab') == 'pusher' ? 'active':null }}" id="pusher"
+                                         role="tabpanel" aria-labelledby="pusher-tab-justified">
                                         @include('admin.settings.AllSettings._pusher')
                                     </div>
                                 @endcan
@@ -149,22 +199,35 @@
 
                                 {{-- DLT --}}
                                 @can('general settings')
-                                    <div class="tab-pane {{ old('tab') == 'dlt' ? 'active':null }}" id="dlt" role="tabpanel" aria-labelledby="dlt-tab-justified">
+                                    <div class="tab-pane {{ old('tab') == 'dlt' ? 'active':null }}" id="dlt"
+                                         role="tabpanel" aria-labelledby="dlt-tab-justified">
                                         @include('admin.settings.AllSettings._dlt')
                                     </div>
                                 @endcan
 
                                 {{-- Background job --}}
                                 @can('view background_jobs')
-                                    <div class="tab-pane {{ old('tab') == 'cron_tab' ? 'active':null }}" id="cron-job" role="tabpanel" aria-labelledby="cron-job-tab-justified">
+                                    <div class="tab-pane {{ old('tab') == 'cron_tab' ? 'active':null }}" id="cron-job"
+                                         role="tabpanel" aria-labelledby="cron-job-tab-justified">
                                         @include('admin.settings.AllSettings._background_jobs')
                                     </div>
                                 @endcan
 
+
+{{--                                @can('manage gateway_wise_billing')--}}
+{{--                                    <div class="tab-pane {{ old('tab') == 'gateway_wise_billing' ? 'active':null }}"--}}
+{{--                                         id="gateway-wise-billing"--}}
+{{--                                         role="tabpanel" aria-labelledby="gateway-wise-billing-tab-justified">--}}
+{{--                                        @include('admin.settings.AllSettings._gateway_wise_billing')--}}
+{{--                                    </div>--}}
+
+{{--                                @endcan--}}
+
                                 @if(config('app.stage') != 'demo')
                                     {{-- License --}}
                                     @can('view purchase_code')
-                                        <div class="tab-pane {{ old('tab') == 'license' ? 'active':null }}" id="license" role="tabpanel" aria-labelledby="license-tab-justified">
+                                        <div class="tab-pane {{ old('tab') == 'license' ? 'active':null }}" id="license"
+                                             role="tabpanel" aria-labelledby="license-tab-justified">
                                             @include('admin.settings.AllSettings._license')
                                         </div>
                                     @endcan

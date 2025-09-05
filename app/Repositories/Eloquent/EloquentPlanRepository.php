@@ -54,7 +54,6 @@
             ]));
 
 
-
             if (isset($input['tax_billing_required'])) {
                 $plan->tax_billing_required = true;
             }
@@ -369,7 +368,14 @@
          * @param Plan  $plan The plan for which to update the credit price.
          * @param array $post_data The array of credit price data to update.
          * @return bool Returns true if the update is successful.
-         * @throws GeneralException If an error occurs during the update process.
+         */
+
+        /**
+         * Updates the credit price for a plan.
+         *
+         * @param Plan  $plan The plan for which to update the credit price.
+         * @param array $post_data The array of credit price data to update.
+         * @return bool Returns true if the update is successful.
          */
         public function updateCreditPrice(Plan $plan, array $post_data)
         {
@@ -387,6 +393,56 @@
             $plan->getCreditPrices()->whereNotIn('uid', $saved_ids->toArray())->delete();
 
             return true;
+        }
+
+        /**
+         * @return true
+         * @throws Throwable
+         */
+        public function batchCoverageEnable(Plan $plan, array $ids)
+        {
+            $batchEnable = PlansCoverageCountries::where('plan_id', $plan->id)->whereIn('uid', $ids)->update([
+                'status' => true,
+            ]);
+
+            if ($batchEnable) {
+                return true;
+            }
+
+            throw new GeneralException(__('locale.exceptions.something_went_wrong'));
+        }
+
+        /**
+         * @return true
+         * @throws GeneralException
+         */
+        public function batchCoverageDisable(Plan $plan, array $ids)
+        {
+
+            $batchDisable = PlansCoverageCountries::where('plan_id', $plan->id)->whereIn('uid', $ids)->update([
+                'status' => false,
+            ]);
+
+            if ($batchDisable) {
+                return true;
+            }
+
+            throw new GeneralException(__('locale.exceptions.something_went_wrong'));
+        }
+
+        /**
+         * @return true
+         * @throws GeneralException
+         */
+        public function batchCoverageDelete(Plan $plan, array $ids)
+        {
+            $batchDelete = PlansCoverageCountries::where('plan_id', $plan->id)->whereIn('uid', $ids)->delete();
+
+            if ($batchDelete) {
+                return true;
+            }
+
+            throw new GeneralException(__('locale.exceptions.something_went_wrong'));
         }
 
     }

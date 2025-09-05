@@ -13,7 +13,8 @@
                     {{ __('locale.labels.actions') }}
                 </button>
                 <div class="dropdown-menu" aria-labelledby="bulk_actions">
-                    <a class="dropdown-item bulk-delete" href="#"><i data-feather="trash"></i> {{ __('locale.datatables.bulk_delete') }}</a>
+                    <a class="dropdown-item bulk-delete" href="#"><i
+                                data-feather="trash"></i> {{ __('locale.datatables.bulk_delete') }}</a>
                 </div>
             </div>
         @endif
@@ -21,7 +22,9 @@
 
         @if(Auth::user()->customer->getOption('list_export') == 'yes')
             <div class="btn-group">
-                <a href="{{ route('customer.reports.export.campaign', $campaign->uid) }}" class="btn btn-info waves-light waves-effect fw-bold"> {{__('locale.buttons.export')}} <i data-feather="file-text"></i></a>
+                <a href="{{ route('customer.reports.export.campaign', $campaign->uid) }}"
+                   class="btn btn-info waves-light waves-effect fw-bold"> {{__('locale.buttons.export')}} <i
+                            data-feather="file-text"></i></a>
             </div>
         @endif
 
@@ -39,6 +42,7 @@
                         <th>{{__('locale.labels.date')}}</th>
                         <th>{{__('locale.labels.from')}}</th>
                         <th>{{__('locale.labels.to')}}</th>
+                        <th>{{__('locale.labels.sms_count')}}</th>
                         <th>{{__('locale.labels.cost')}}</th>
                         <th>{{__('locale.labels.status')}}</th>
                         <th>{{__('locale.labels.actions')}}</th>

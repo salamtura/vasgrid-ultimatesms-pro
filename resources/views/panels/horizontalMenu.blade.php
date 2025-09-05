@@ -1,5 +1,5 @@
 @php
-    $configData = Helper::applClasses();
+    $configData = \App\Helpers\Helper::applClasses();
 @endphp
 {{-- Horizontal Menu --}}
 <div class="horizontal-menu-wrapper">
@@ -15,8 +15,7 @@
             <ul class="nav navbar-nav flex-row">
                 <li class="nav-item me-auto">
                     <a class="navbar-brand" href="{{route('login')}}">
-                        <span class="brand-logo">{{config('app.logo')}}</span>
-                        <h2 class="brand-text mb-0">{{config('app.name')}}</h2>
+                        <span class="brand-logo"><img src="{{asset(config('app.logo'))}}" alt="{{config('app.name')}}"/></span>
                     </a>
                 </li>
                 <li class="nav-item nav-toggle">

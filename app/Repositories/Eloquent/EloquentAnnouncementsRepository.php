@@ -2,7 +2,6 @@
 
     namespace App\Repositories\Eloquent;
 
-    use App\Exceptions\GeneralException;
     use App\Library\SMSCounter;
     use App\Models\Announcements;
     use App\Models\Campaigns;
@@ -10,12 +9,9 @@
     use App\Models\User;
     use App\Notifications\AnnouncementNotification;
     use App\Repositories\Contracts\AnnouncementsRepository;
-    use Exception;
+    use Illuminate\Http\Client\ConnectionException;
     use Illuminate\Http\JsonResponse;
     use Illuminate\Support\Arr;
-    use Illuminate\Support\Facades\Auth;
-    use Illuminate\Support\Facades\DB;
-    use Throwable;
 
     class EloquentAnnouncementsRepository extends EloquentBaseRepository implements AnnouncementsRepository
     {
@@ -27,6 +23,9 @@
             parent::__construct($announcement);
         }
 
+        /**
+         * @throws ConnectionException
+         */
         public function store(array $input)
         {
             if (isset($input['customer']) && $input['customer'] != '0') {

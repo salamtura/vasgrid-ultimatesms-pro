@@ -13,11 +13,43 @@
             <div class="d-flex align-items-end mt-75 ms-1">
                 <div>
                     @if(isset($customer->customer) && $customer->customer->activeSubscription())
-                        <h5 class="mb-1 text-uppercase">{{__('locale.labels.sms_credit')}}
-                            : {{ $customer->sms_unit == '-1' ? __('locale.labels.unlimited') : \App\Library\Tool::number_with_delimiter($customer->sms_unit) }}</h5>
+                        <h5 class="mb-1 text-uppercase">
+                            {{ $customer->sms_unit == 1 ? __('locale.labels.sms_credit') : __('locale.labels.sms_units') }}
+                            : {{ $customer->sms_unit == '-1' ? __('locale.labels.unlimited') : \App\Library\Tool::number_with_delimiter($customer->sms_unit) }}
+                        </h5>
+
                     @else
                         <p>{{ __('locale.subscription.no_active_subscription') }}</p>
                     @endif
+
+                    {{-- Show when no on mobile --}}
+                    <div class="d-none d-md-block ">
+                        <div class="mt-0 mb-1 d-flex flex-row">
+                            <div class="input-group input-group-merge form-password-toggle d-inline-flex">
+                                <span class="input-group-text bg-white" style="pointer-events:none"><i
+                                            class="" data-feather="link"></i>&nbsp; {{ __('locale.developers.api_token') }} </span>
+                                <input type="password"
+                                       class="form-control px-1 @error('api_token') is-invalid @enderror"
+                                       value="{{ $customer->api_token }}" name="api_token" disabled/>
+                                <span class="py-auto input-group-text pe-1 cursor-pointer bg-white rounded btn btn-sm btn-outline-success text-info d-inline-flex align-items-center"
+
+                                      data-bs-toggle="tooltip"
+                                      data-bs-placement="top"
+                                      title="{{__('locale.customer.show_hide_api_token')}}"><i
+                                            data-feather="eye"></i></span>
+                            </div>
+                            <span
+                                    id="btn-copy"
+                                    class="py-auto cursor-pointer bg-white rounded btn btn-sm btn-outline-primary text-primary copy-to-clipboard d-inline-flex align-items-center"
+                                    data-bs-toggle="tooltip"
+                                    data-bs-placement="top"
+                                    title="{{__('locale.customer.copy_api_token')}}"
+                                    data-text="{{ $customer->api_token }}">
+															<i class="" data-feather="copy"></i>
+													</span>
+                        </div>
+                    </div>
+
                     @include('admin.customer._update_avatar')
                     @if(isset($customer->customer) && $customer->customer->activeSubscription())
                         @include('admin.customer._add_unit')
@@ -25,8 +57,12 @@
                     @endif
 
                     @if($customer->id !== 1)
-                        <a href="{{ route('admin.customers.login_as', $customer->uid) }}"
+                        <a href="{{ route('admin.subscriptions.create', ['customer_id' => $customer->id]) }}"
                            class="btn btn-sm btn-info mb-75 me-75 text-capitalize"><i
+                                    data-feather="shopping-cart"></i> {{__('locale.customer.assign_plan')}}</a>
+
+                        <a href="{{ route('admin.customers.login_as', $customer->uid) }}"
+                           class="btn btn-sm btn-light btn-outline-success mb-75 me-75 text-capitalize"><i
                                     data-feather="log-in"></i> {{__('locale.customer.login_as_customer')}}</a>
 
                         <button id="remove-avatar" data-id="{{$customer->uid}}"
@@ -40,6 +76,32 @@
             <!--/ upload and reset button -->
         </div>
         <!--/ header section -->
+
+
+        {{-- Show on mobile only --}}
+        <div class="mt-1 d-block d-md-none ">
+            <label for="api_token" class="form-label required"><i
+                        class="" data-feather="link"></i>&nbsp; {{__('locale.developers.api_token')}}</label>
+            <div class="d-flex flex-row">
+                <div class="input-group input-group-merge form-password-toggle">
+                    <input type="password" id="api_token"
+                           class="form-control px-1 @error('api_token') is-invalid @enderror"
+                           value="{{ $customer->api_token }}" name="api_token" disabled/>
+                    <span class="py-auto input-group-text cursor-pointer bg-white rounded btn btn-sm btn-outline-success text-info d-inline-flex align-items-center"
+                          data-bs-toggle="tooltip"
+                          data-bs-placement="top"
+                          title="{{__('locale.customer.show_hide_api_token')}}">
+										<i data-feather="eye"></i>
+									</span>
+                </div>
+                <span class="py-auto cursor-pointer bg-white rounded btn btn-sm btn-outline-primary text-primary copy-to-clipboard d-inline-flex align-items-center"
+                      data-bs-toggle="tooltip"
+                      data-bs-placement="top"
+                      title="{{__('locale.customer.copy_api_token')}}" data-text="{{ $customer->api_token }}">
+									<i data-feather="copy"></i>
+							</span>
+            </div>
+        </div>
 
         <!-- form -->
         <form class="form form-vertical mt-2 pt-50" action="{{ route('admin.customers.update', $customer->uid) }}"

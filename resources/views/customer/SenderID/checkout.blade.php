@@ -15,7 +15,6 @@
 
 @section('content')
 
-
     <!-- Modern Horizontal Wizard -->
     <section class="modern-horizontal-wizard">
         <form action="{{route('customer.senderid.pay', $senderid->uid)}}" method="post">
@@ -90,9 +89,29 @@
                         </div>
                         <div class="row mt-1 mb-1">
 
-                            <h5>{{ __('locale.sender_id.payment_for_sender_id') }}: <span class="text-primary">{{ $senderid->sender_id }}</span></h5>
-                            <h5>{{ __('locale.labels.frequency') }}: <span class="text-primary">{{ $senderid->displayFrequencyTime() }}</span></h5>
-                            <h5>{{ __('locale.plans.price') }}: <span class="text-primary"> {{ \App\Library\Tool::format_price($senderid->price, $senderid->currency->format) }} </span></h5>
+                            <h5>{{ __('locale.sender_id.payment_for_sender_id') }}: <span
+                                        class="text-primary">{{ $senderid->sender_id }}</span></h5>
+                            <h5>{{ __('locale.labels.frequency') }}: <span
+                                        class="text-primary">{{ $senderid->displayFrequencyTime() }}</span></h5>
+                            <h5>{{ __('locale.plans.price') }}: <span
+                                        class="text-primary"> {{ \App\Library\Tool::format_price($senderid->price, $senderid->currency->format) }} </span>
+                            </h5>
+
+
+                            @if($taxAmount > 0)
+
+                                <h5>{{ trans('locale.labels.tax') }} ({{ trans('locale.labels.vat_percent', [
+                                    'percent' => $taxRate,
+                                ]) }}) : <span
+                                            class="text-primary">{{ \App\Library\Tool::format_price($taxAmount,$senderid->currency->format) }} </span>
+                                </h5>
+                            @endif
+
+                            <h5>{{ __('locale.labels.total_price') }}: <span
+                                        class="text-primary">{{ \App\Library\Tool::format_price($price, $senderid->currency->format) }} </span>
+                            </h5>
+
+
                         </div>
 
                         <div class="d-flex justify-content-between">
@@ -116,54 +135,66 @@
 
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
-                                    <label for="first_name" class="required form-label">{{ __('locale.labels.first_name') }}</label>
-                                    <input type="text" id="first_name" class="form-control required" name="first_name" value="{{Auth::user()->first_name}}">
+                                    <label for="first_name"
+                                           class="required form-label">{{ __('locale.labels.first_name') }}</label>
+                                    <input type="text" id="first_name" class="form-control required" name="first_name"
+                                           value="{{Auth::user()->first_name}}">
                                 </div>
                             </div>
 
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
                                     <label for="last_name">{{ __('locale.labels.last_name') }}</label>
-                                    <input type="text" id="last_name" class="form-control" name="last_name" value="{{Auth::user()->last_name}}">
+                                    <input type="text" id="last_name" class="form-control" name="last_name"
+                                           value="{{Auth::user()->last_name}}">
                                 </div>
                             </div>
 
 
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
-                                    <label for="email" class="required form-label">{{ __('locale.labels.email') }}</label>
-                                    <input type="email" id="email" class="form-control required" name="email" value="{{Auth::user()->email}}">
+                                    <label for="email"
+                                           class="required form-label">{{ __('locale.labels.email') }}</label>
+                                    <input type="email" id="email" class="form-control required" name="email"
+                                           value="{{Auth::user()->email}}">
                                 </div>
                             </div>
 
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
-                                    <label for="phone" class="required form-label">{{ __('locale.labels.phone') }}</label>
-                                    <input type="number" id="phone" class="form-control required" name="phone" value="{{ Auth::user()->customer->phone }}">
+                                    <label for="phone"
+                                           class="required form-label">{{ __('locale.labels.phone') }}</label>
+                                    <input type="number" id="phone" class="form-control required" name="phone"
+                                           value="{{ Auth::user()->customer->phone }}">
                                 </div>
                             </div>
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
-                                    <label for="address" class="required form-label">{{ __('locale.labels.address') }}</label>
-                                    <input type="text" id="address" class="form-control required" name="address" value="{{ Auth::user()->customer->address }}">
+                                    <label for="address"
+                                           class="required form-label">{{ __('locale.labels.address') }}</label>
+                                    <input type="text" id="address" class="form-control required" name="address"
+                                           value="{{ Auth::user()->customer->address }}">
                                 </div>
                             </div>
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
                                     <label for="city" class="required form-label">{{ __('locale.labels.city') }}</label>
-                                    <input type="text" id="city" class="form-control required" name="city" value="{{ Auth::user()->customer->city }}">
+                                    <input type="text" id="city" class="form-control required" name="city"
+                                           value="{{ Auth::user()->customer->city }}">
                                 </div>
                             </div>
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
                                     <label for="postcode" class="form-label">{{ __('locale.labels.postcode') }}</label>
-                                    <input type="text" id="postcode" class="form-control" name="postcode" value="{{ Auth::user()->customer->postcode }}">
+                                    <input type="text" id="postcode" class="form-control" name="postcode"
+                                           value="{{ Auth::user()->customer->postcode }}">
                                 </div>
                             </div>
 
                             <div class="col-md-6 col-sm-12">
                                 <div class="mb-1">
-                                    <label for="country" class="required form-label">{{__('locale.labels.country')}}</label>
+                                    <label for="country"
+                                           class="required form-label">{{__('locale.labels.country')}}</label>
                                     <select class="form-select select2" id="country" name="country">
                                         @foreach(\App\Helpers\Helper::countries() as $country)
                                             <option value="{{$country['name']}}" {{ Auth::user()->customer->country == $country['name'] ? 'selected': null }}> {{ $country['name'] }}</option>
@@ -196,8 +227,10 @@
                                 @foreach($payment_methods as $method)
                                     <li class="py-50">
                                         <div class="form-check">
-                                            <input type="radio" id="{{$method->type}}" value="{{$method->type}}" name="payment_methods" class="form-check-input"/>
-                                            <label class="form-check-label" for="{{$method->type}}"> {{ $method->name }} </label>
+                                            <input type="radio" id="{{$method->type}}" value="{{$method->type}}"
+                                                   name="payment_methods" class="form-check-input"/>
+                                            <label class="form-check-label"
+                                                   for="{{$method->type}}"> {{ $method->name }} </label>
                                         </div>
                                     </li>
                                 @endforeach
@@ -210,7 +243,8 @@
                                 <span class="align-middle d-sm-inline-block d-none">{{ __('locale.datatables.previous') }}</span>
                             </button>
 
-                            <button class="btn btn-success btn-submit" type="submit">{{ __('locale.labels.checkout') }}</button>
+                            <button class="btn btn-success btn-submit"
+                                    type="submit">{{ __('locale.labels.checkout') }}</button>
                         </div>
                     </div>
 

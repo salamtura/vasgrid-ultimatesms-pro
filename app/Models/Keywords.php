@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\BillingCycleEnum;
 use App\Library\Tool;
 use App\Library\Traits\HasUid;
 use Illuminate\Contracts\Foundation\Application;
@@ -98,18 +99,22 @@ class Keywords extends Model
     public static function billingCycleValues(): array
     {
         return [
-                'daily'   => [
-                        'frequency_amount' => 1,
-                        'frequency_unit'   => 'day',
-                ],
-                'monthly' => [
-                        'frequency_amount' => 1,
-                        'frequency_unit'   => 'month',
-                ],
-                'yearly'  => [
-                        'frequency_amount' => 1,
-                        'frequency_unit'   => 'year',
-                ],
+            'daily'      => [
+                'frequency_amount' => 1,
+                'frequency_unit'   => 'day',
+            ],
+            'monthly'    => [
+                'frequency_amount' => 1,
+                'frequency_unit'   => 'month',
+            ],
+            'yearly'     => [
+                'frequency_amount' => 1,
+                'frequency_unit'   => 'year',
+            ],
+            'non_expiry' => [
+                'frequency_amount' => 999,
+                'frequency_unit'   => 'year',
+            ],
         ];
     }
 
@@ -135,7 +140,7 @@ class Keywords extends Model
      */
     public function isTimeUnlimited(): bool
     {
-        return $this->frequency_unit == 'unlimited';
+        return in_array($this->frequency_unit, ['unlimited', 'unlim']) || $this->billing_cycle == BillingCycleEnum::NON_EXPIRY->value;
     }
 
 
@@ -148,10 +153,14 @@ class Keywords extends Model
     {
         // unlimited
         if ($this->isTimeUnlimited()) {
-            return __('locale.labels.unlimited');
+            return __('locale.labels.non_expiry');
+        }
+        if ($this->frequency_amount == 1) {
+            return Tool::getPluralParse(__('locale.labels.' . $this->frequency_unit), $this->frequency_amount);
         }
 
-        return $this->frequency_amount.' '.Tool::getPluralParse($this->frequency_unit, $this->frequency_amount);
+        return $this->frequency_amount . ' ' . Tool::getPluralParse(__('locale.labels.' . $this->frequency_unit), $this->frequency_amount);
     }
+
 
 }

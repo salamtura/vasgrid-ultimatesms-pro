@@ -9,6 +9,7 @@
     use App\Jobs\ImportContacts;
     use App\Jobs\ReplicateContacts;
     use App\Library\ContactGroupFieldMapping;
+    use App\Library\StringHelper;
     use App\Library\Tool;
     use App\Models\Blacklists;
     use App\Models\ContactGroupFields;
@@ -38,8 +39,10 @@
     use Illuminate\Http\RedirectResponse;
     use Illuminate\Http\Request;
     use Illuminate\Support\Facades\Auth;
+    use Illuminate\Support\Facades\File;
     use Illuminate\Support\Facades\Validator;
     use JetBrains\PhpStorm\NoReturn;
+    use League\Csv\Writer;
     use libphonenumber\NumberParseException;
     use libphonenumber\PhoneNumberUtil;
     use OpenSpout\Common\Exception\InvalidArgumentException;
@@ -569,14 +572,19 @@
             } else {
                 $search = $request->input('search.value');
 
-                $contacts = Contacts::where('customer_id', auth()->user()->id)->where('group_id', $contact->id)->whereLike(['uid', 'phone', 'status'], $search)
+                $contacts = Contacts::where('customer_id', auth()->user()->id)->where('group_id', $contact->id)->whereLike(['uid', 'phone', 'status', 'contactsFields.value'], $search)
                     ->offset($start)
 //                    ->with(['contactGroup', 'contactsFields'])
                     ->limit($limit)
                     ->orderBy('updated_at', $dir)
                     ->get();
 
-                $totalFiltered = Contacts::where('customer_id', auth()->user()->id)->where('group_id', $contact->id)->whereLike(['uid', 'phone', 'status'], $search)->count();
+                $totalFiltered = Contacts::where('customer_id', auth()->user()->id)->where('group_id', $contact->id)->whereLike(['uid', 'phone', 'status', 'contactsFields.value'], $search)->count();
+            }
+
+            $can_delete = false;
+            if (Auth::user()->can('delete_contact')) {
+                $can_delete = true;
             }
 
             $data = [];
@@ -609,6 +617,7 @@
                     $nestedData['send_sms']         = route('customer.sms.quick_send', ['recipient' => $singleContact->phone]);
                     $nestedData['send_sms_label']   = __('locale.contacts.send_message');
                     $nestedData['delete']           = __('locale.buttons.delete');
+                    $nestedData['can_delete']       = $can_delete;
 
 
                     foreach ($contact->getFields as $field) {
@@ -674,6 +683,7 @@
 
         /**
          * store new contact
+         * @throws Throwable
          */
         public function storeContact(ContactGroups $contact, Request $request)
         {
@@ -1162,17 +1172,100 @@
 
         }
 
-        public function contactsGenerator($group_id): Generator
+
+        /**
+         * @throws Exception
+         */
+
+
+        public function contactsGenerator($group_id, $headers = null): string
         {
-            foreach (Contacts::where('group_id', $group_id)->select('phone', 'status')->get() as $contact) {
-                yield $contact;
+            // Step 1: Fetch the group (if not found, throw an exception)
+            $group = ContactGroups::findOrFail($group_id);
+
+            // Step 2: Prepare file path
+            $file = $group->getExportFilePath();
+
+            // Step 3: If file exists, delete it
+            if (file_exists($file)) {
+                File::delete($file);
             }
+
+            // Step 4: Initialize CSV Writer
+            $writer = Writer::createFromPath($file, 'w+');
+
+            // Step 5: Prepare headers for CSV file
+            if ( ! $headers) {
+                // If headers are not provided, get them from the group's fields
+                $headers = $group->getFields()->pluck('label')->toArray();
+            }
+
+            // Add additional attributes if not already in headers
+            if ( ! in_array('uid', $headers)) {
+                $headers[] = 'uid';
+            }
+            if ( ! in_array('status', $headers)) {
+                $headers[] = 'status';
+            }
+            if ( ! in_array('created_at', $headers)) {
+                $headers[] = 'created_at';
+            }
+            if ( ! in_array('updated_at', $headers)) {
+                $headers[] = 'updated_at';
+            }
+
+            // Insert headers into the CSV
+            $writer->insertOne($headers);
+
+            // Step 6: Process subscribers in chunks to reduce memory usage
+            Contacts::where('group_id', $group_id)
+                ->chunk(1000, function ($subscribers) use ($writer, $group, $headers) {
+                    // Prepare records for insertion
+                    $records = [];
+                    foreach ($subscribers as $subscriber) {
+                        // Prepare attributes for each subscriber, respecting the $headers array
+                        $attributes = [];
+                        foreach ($headers as $header) {
+
+                            switch ($header) {
+                                case 'uid':
+                                    $attributes['uid'] = $subscriber->uid;
+                                    break;
+                                case 'status':
+                                    $attributes['status'] = $subscriber->status;
+                                    break;
+                                case 'created_at':
+                                    $attributes['created_at'] = $subscriber->created_at->toDateTimeString();
+                                    break;
+                                case 'updated_at':
+                                    $attributes['updated_at'] = $subscriber->updated_at->toDateTimeString();
+                                    break;
+                                default:
+                                    // Assume this header corresponds to a custom field
+                                    $field = $group->getFields()->where('tag', $header)->first();
+                                    if ($field) {
+                                        $attributes[$header] = $subscriber->getValueByField($field);
+                                    } else {
+                                        $attributes[$header] = ''; // Add an empty value if the field doesn't exist
+                                    }
+                                    break;
+                            }
+                        }
+                        $records[] = $attributes;
+                    }
+
+                    // Insert records into the CSV file
+                    $writer->insertAll($records);
+                });
+
+            // Step 8: Return the path to the generated CSV file
+            return $file;
         }
 
         /**
          * @throws AuthorizationException
          */
-        public function exportContact(ContactGroups $contact): BinaryFileResponse|RedirectResponse
+        public function exportContact(ContactGroups $contact, Request $request): BinaryFileResponse|RedirectResponse
         {
             if (config('app.stage') == 'demo') {
                 return redirect()->route('customer.contacts.show', $contact->uid)->with([
@@ -1181,13 +1274,20 @@
                 ]);
             }
 
+            if ( ! $request->get('contact_fields') || ! is_array($request->get('contact_fields')) || count($request->get('contact_fields')) == 0) {
+                return redirect()->route('customer.contacts.show', $contact->uid)->with([
+                    'status'  => 'error',
+                    'message' => __('locale.contacts.contact_fields_not_found'),
+                ]);
+            }
+
             $this->authorize('view_contact');
 
             try {
-                $file_name = (new FastExcel($this->contactsGenerator($contact->id)))->export(storage_path('Contacts_' . time() . '.xlsx'));
+                $file_name = $this->contactsGenerator($contact->id, $request->get('contact_fields'));
 
                 return response()->download($file_name);
-            } catch (IOException|InvalidArgumentException|UnsupportedTypeException|WriterNotOpenedException $e) {
+            } catch (IOException|InvalidArgumentException|UnsupportedTypeException|WriterNotOpenedException|Exception $e) {
                 return redirect()->route('customer.contacts.show', $contact->uid)->with([
                     'status'  => 'error',
                     'message' => $e->getMessage(),
@@ -1221,6 +1321,7 @@
 
         /**
          * insert contact by subscription form
+         * @throws Throwable
          */
         public function insertContactBySubscriptionForm(ContactGroups $contact, Request $request): RedirectResponse
         {
@@ -1697,7 +1798,6 @@
 
         public function importMapping(ContactGroups $contact, Request $request)
         {
-
             if (config('app.stage') == 'demo') {
                 return response()->json([
                     'status'  => 'error',
@@ -1706,6 +1806,10 @@
             }
 
             $filepath = $request->filepath;
+
+            // 🧼 Force BOM cleaning before reading
+            StringHelper::checkAndRemoveUTF8BOM($filepath);
+
             try {
                 [$headers, $total, $results] = $contact->readCsv($filepath);
             } catch (Throwable $e) {

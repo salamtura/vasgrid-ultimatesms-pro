@@ -1,14 +1,16 @@
 <?php
 
-return [
-    /*
-    |--------------------------------------------------------------------------
-    | Account settings
-    |--------------------------------------------------------------------------
-    */
+    return [
+        /*
+        |--------------------------------------------------------------------------
+        | Account settings
+        |--------------------------------------------------------------------------
+        */
 
-        'updating_enabled' => env('ACCOUNT_UPDATING_ENABLED', true),
-        'can_register'     => env('ACCOUNT_CAN_REGISTER', true),
-        'can_delete'       => env('ACCOUNT_CAN_DELETE', true),
-        'verify_account'   => env('ACCOUNT_VERIFICATION', true),
-];
+        'updating_enabled'  => env('ACCOUNT_UPDATING_ENABLED', true),
+        'can_register'      => env('ACCOUNT_CAN_REGISTER', true),
+        'can_delete'        => env('ACCOUNT_CAN_DELETE', true),
+        'verify_account'    => env('ACCOUNT_VERIFICATION', true),
+        'create_subaccount' => env('ACCOUNT_CREATE_SUBACCOUNT', true),
+        'delete_subaccount' => env('ACCOUNT_DELETE_SUBACCOUNT', true),
+    ];

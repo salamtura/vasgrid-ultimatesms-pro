@@ -7,6 +7,7 @@ use App\Models\CampaignsList;
 use App\Models\CampaignsSenderid;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Throwable;
 
 class SendRecurringCampaign extends Command
 {
@@ -36,6 +37,7 @@ class SendRecurringCampaign extends Command
 
     /**
      * Execute the console command.
+     * @throws Throwable
      */
     public function handle(): int
     {

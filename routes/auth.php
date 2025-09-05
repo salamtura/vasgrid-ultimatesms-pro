@@ -8,10 +8,13 @@
                 Route::get('register', 'RegisterController@showRegistrationForm')->name('register');
                 Route::post('register', 'RegisterController@register');
                 Route::post('pay-offline', 'RegisterController@PayOffline')->name('payment.offline');
+                Route::post('pay-nowpayments', 'RegisterController@PayNowpayments')->name('payment.nowpayments');
 
                 Route::get('/email/verify', 'VerificationController@verificationNotice')->middleware(['auth'])->name('verification.notice');
                 Route::get('/email/verify/{id}/{hash}', 'VerificationController@verificationVerify')->middleware(['auth', 'signed'])->name('verification.verify');
                 Route::post('/email/verification-notification', 'VerificationController@verificationSend')->middleware(['auth', 'throttle:6,1'])->name('verification.send');
+                Route::get('/sub-account/accept/{token}', 'VerificationController@subAccountAccept')->name('sub_account.accept');
+                Route::post('/sub-account/accept/{token}', 'VerificationController@subAccountAcceptSubmit')->name('sub_account.accept.submit');
             }
 
             // Authentication Routes...
@@ -93,13 +96,12 @@
             Route::post('notifications/batch_action', 'AccountController@notificationBatchAction')->name('account.notifications.batch_action');
 
             //Registration Payment
-            Route::any('account/{user}/success/{plan}/{payment_method}', 'AccountController@successfulRegisterPayment')->name('registers.payment_success');
+            Route::any('account/{user}/success/{plan}/{payment_method}', 'AccountController@successfulRegisterPayment')->name('registers.payment_success')->withoutMiddleware(['verified', 'auth']);
             Route::any('account/{user}/cancel', 'AccountController@cancelledRegisterPayment')->name('registers.payment_cancel');
             Route::post('account/{user}/braintree', 'AccountController@braintreeRegister')->name('registers.braintree');
             Route::post('account/{user}/authorize-net', 'AccountController@authorizeNetRegister')->name('registers.authorize_net');
             Route::any('callback/sslcommerz/register', 'AccountController@sslcommerzRegister')->name('callback.sslcommerz.register');
             Route::any('callback/aamarpay/register', 'AccountController@aamarpayRegister')->name('callback.aamarpay.register');
-            Route::any('callback/flutterwave/register', 'AccountController@flutterwaveRegister')->name('callback.flutterwave.register');
             Route::post('account/{user}/vodacommpesa', 'AccountController@vodacommpesaRegister')->name('registers.vodacommpesa');
             Route::post('account/delete', 'AccountController@delete')->name('account.delete');
 
@@ -119,5 +121,13 @@
             Route::post('announcements/batch_action', 'AccountController@batchActionAnnouncement')->name('account.announcement.batch_action');
             Route::post('announcements/mark-as-read', 'AccountController@markAsRead')->name('account.announcement.mark-as-read');
             Route::post('announcements/mark-all-as-read', 'AccountController@markAllAsRead')->name('account.announcement.mark-all-as-read');
+
+            Route::post('account/dlt-entity-id', 'AccountController@dltEntityId')->name('account.dlt-entity-id');
+            Route::post('account/dlt-telemarketer-id', 'AccountController@dltTelemarketerId')->name('account.dlt-telemarketer-id');
+
+            /*Version 3.13*/
+
+            Route::get('account/{user}/impersonate', 'AccountController@impersonate')->name('account.login_as');
+
         }
     );

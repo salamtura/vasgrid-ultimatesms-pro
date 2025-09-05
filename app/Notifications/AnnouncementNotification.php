@@ -36,10 +36,11 @@
         public function toMail(object $notifiable): MailMessage
         {
             return (new MailMessage)
+                ->greeting(__('locale.labels.hello') . ', ' . $notifiable->displayName())
                 ->subject($this->announcement->title)
                 ->line($this->announcement->description)
                 ->action(__('locale.buttons.view'), route('user.account.announcement.view', $this->announcement->uid))
-                ->line('Thank you for using our ' . config('app.name'));
+                ->salutation(__('locale.labels.regards', ['appname' => config('app.name')]));
         }
 
     }

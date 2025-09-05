@@ -639,6 +639,14 @@
                 $preparedData['dlt_template_id'] = $this->dlt_template_id;
             }
 
+            if (isset($this->user->dlt_entity_id)) {
+                $preparedData['dlt_entity_id'] = $this->user->dlt_entity_id;
+            }
+
+            if (isset($this->user->dlt_telemarketer_id)) {
+                $preparedData['dlt_telemarketer_id'] = $this->user->dlt_telemarketer_id;
+            }
+
             if (isset($this->api_key)) {
                 $preparedData['api_key'] = $this->api_key;
             }

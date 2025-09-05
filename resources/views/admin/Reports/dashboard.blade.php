@@ -108,7 +108,7 @@
                     @foreach ($reports as $report)
                         <div class="card card-statistics">
                             <div class="card-header">
-                                <h4 class="card-title">{{ ucfirst($report->sms_type) }} {{ __('locale.labels.sms_statistics') }}</h4>
+                                <h4 class="card-title text-uppercase">{{ __('locale.labels.sms_statistics', ['sms_type' => $report->sms_type]) }}</h4>
                             </div>
                             <div class="card-body statistics-body">
                                 <div class="row">

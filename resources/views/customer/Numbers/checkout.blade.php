@@ -93,6 +93,20 @@
                             <h5>{{ __('locale.phone_numbers.payment_for_number') }}: <span class="text-primary">{{ $number->number }}</span></h5>
                             <h5>{{ __('locale.labels.frequency') }}: <span class="text-primary">{{ $number->displayFrequencyTime() }}</span></h5>
                             <h5>{{ __('locale.plans.price') }}: <span class="text-primary"> {{ \App\Library\Tool::format_price($number->price, $number->currency->format) }} </span></h5>
+
+                            @if($taxAmount > 0)
+
+                                <h5>{{ trans('locale.labels.tax') }} ({{ trans('locale.labels.vat_percent', [
+                                    'percent' => $taxRate,
+                                ]) }}) : <span
+                                            class="text-primary">{{ \App\Library\Tool::format_price($taxAmount,$number->currency->format) }} </span>
+                                </h5>
+                            @endif
+
+                            <h5>{{ __('locale.labels.total_price') }}: <span
+                                        class="text-primary">{{ \App\Library\Tool::format_price($price, $number->currency->format) }} </span>
+                            </h5>
+
                         </div>
 
                         <div class="d-flex justify-content-between">

@@ -69,7 +69,7 @@
                 <div class="col-12">
                     <div class="mb-1">
                         <label for="app_logo" class="form-label">{{ __('locale.settings.logo') }}</label>
-                        <input type="file" name="app_logo" class="form-control" id="app_logo" accept="image/*"/>
+                        <input type="file" name="app_logo" class="form-control" id="app_logo" accept="image/*" />
                         <p><small class="text-primary"> {{__('locale.settings.logo_size')}} </small></p>
 
                         @error('app_logo')
@@ -81,7 +81,7 @@
                 <div class="col-12">
                     <div class="mb-1">
                         <label for="app_favicon" class="form-label">{{ __('locale.settings.favicon') }}</label>
-                        <input type="file" name="app_favicon" class="form-control" id="app_favicon" accept="image/*"/>
+                        <input type="file" name="app_favicon" class="form-control" id="app_favicon" accept="image/*" />
                         <p><small class="text-primary"> {{__('locale.settings.favicon_size')}} </small></p>
                         @error('app_favicon')
                         <p><small class="text-danger">{{ $message }}</small></p>
@@ -153,6 +153,16 @@
                 </div>
 
 
+                <div class="mb-1">
+                    <label class="form-label required">{{ __('locale.settings.time_format') }}</label>
+                    <select class="form-select" name="time_format">
+                        <option value="g:i A" {{ config('app.time_format') == 'g:i A' ? 'selected' : '' }}>12-hour
+                        </option>
+                        <option value="H:i" {{ config('app.time_format') == 'H:i' ? 'selected' : '' }}>24-hour</option>
+                    </select>
+                </div>
+
+
                 <div class="col-12">
                     <div class="mb-1">
                         <label for="language"
@@ -183,28 +193,28 @@
                 {{--Version 3.5--}}
 
 
-                <div class="col-12">
-                    <div class="mb-1">
-                        <label for="terms_of_use" class="form-label">{{ __('locale.labels.terms_of_use') }}</label>
-                        <input type="url" id="terms_of_use" name="terms_of_use" class="form-control"
-                               value="{{ config('app.terms_of_use') }}">
-                        @error('terms_of_use')
-                        <p><small class="text-danger">{{ $message }}</small></p>
-                        @enderror
-                    </div>
-                </div>
+                {{--                <div class="col-12">--}}
+                {{--                    <div class="mb-1">--}}
+                {{--                        <label for="terms_of_use" class="form-label">{{ __('locale.labels.terms_of_use') }}</label>--}}
+                {{--                        <input type="url" id="terms_of_use" name="terms_of_use" class="form-control"--}}
+                {{--                               value="{{ config('app.terms_of_use') }}">--}}
+                {{--                        @error('terms_of_use')--}}
+                {{--                        <p><small class="text-danger">{{ $message }}</small></p>--}}
+                {{--                        @enderror--}}
+                {{--                    </div>--}}
+                {{--                </div>--}}
 
 
-                <div class="col-12">
-                    <div class="mb-1">
-                        <label for="privacy_policy" class="form-label">{{ __('locale.labels.privacy_policy') }}</label>
-                        <input type="url" id="privacy_policy" name="privacy_policy" class="form-control"
-                               value="{{ config('app.privacy_policy') }}">
-                        @error('privacy_policy')
-                        <p><small class="text-danger">{{ $message }}</small></p>
-                        @enderror
-                    </div>
-                </div>
+                {{--                <div class="col-12">--}}
+                {{--                    <div class="mb-1">--}}
+                {{--                        <label for="privacy_policy" class="form-label">{{ __('locale.labels.privacy_policy') }}</label>--}}
+                {{--                        <input type="url" id="privacy_policy" name="privacy_policy" class="form-control"--}}
+                {{--                               value="{{ config('app.privacy_policy') }}">--}}
+                {{--                        @error('privacy_policy')--}}
+                {{--                        <p><small class="text-danger">{{ $message }}</small></p>--}}
+                {{--                        @enderror--}}
+                {{--                    </div>--}}
+                {{--                </div>--}}
 
 
                 <div class="col-12 mt-2">

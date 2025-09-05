@@ -41,12 +41,17 @@
                     <tbody>
                     <tr>
                         <td class="pr-1">{{ __('locale.labels.total') }}:</td>
-                        <td><strong>{{ \App\Library\Tool::format_price($invoice->amount, $invoice->currency->format) }}</strong></td>
+                        <td>
+                            <strong>{{ \App\Library\Tool::format_price($invoice->total_amount, $invoice->currency->format) }}</strong>
+                        </td>
                     </tr>
-                    <tr>
-                        <td class="pr-1">{{ __('locale.labels.paid_by') }}:</td>
-                        <td>{{ $invoice->paymentMethod->name }}</td>
-                    </tr>
+
+                    @if(isset($invoice->paymentMethod))
+                        <tr>
+                            <td class="pr-1">{{ __('locale.labels.paid_by') }}:</td>
+                            <td>{{ $invoice->paymentMethod->name }}</td>
+                        </tr>
+                    @endif
                     <tr>
                         <td class="pr-1">{{ __('locale.labels.transaction_id') }}:</td>
                         <td>{{ $invoice->transaction_id }}</td>
@@ -88,10 +93,15 @@
                         <p class="invoice-total-title">{{ __('locale.labels.subtotal') }}:</p>
                         <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->amount, $invoice->currency->format) }}</p>
                     </div>
+                    <div class="invoice-total-item">
+                        <p class="invoice-total-title">{{ __('locale.labels.tax') }}
+                            ({{\App\Library\Tool::calculateTaxPercentage($invoice->total_amount, $invoice->tax)}}%):</p>
+                        <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->tax, $invoice->currency->format) }}</p>
+                    </div>
                     <hr class="my-50"/>
                     <div class="invoice-total-item">
                         <p class="invoice-total-title">{{ __('locale.labels.total') }}:</p>
-                        <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->amount, $invoice->currency->format) }}</p>
+                        <p class="invoice-total-amount">{{ \App\Library\Tool::format_price($invoice->total_amount, $invoice->currency->format) }}</p>
 
                     </div>
                 </div>

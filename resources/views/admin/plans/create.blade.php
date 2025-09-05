@@ -21,13 +21,17 @@
                         <div class="card-body">
                             <p>{!! __('locale.description.plan_details') !!} </p>
                             <div class="form-body">
-                                <form class="form form-vertical" action="{{ route('admin.plans.store') }}" method="post">
+                                <form class="form form-vertical" action="{{ route('admin.plans.store') }}"
+                                      method="post">
                                     @csrf
                                     <div class="row">
                                         <div class="col-12">
                                             <div class="mb-1">
-                                                <label for="name" class="form-label required">{{__('locale.labels.name')}}</label>
-                                                <input type="text" id="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name') }}" name="name" required>
+                                                <label for="name"
+                                                       class="form-label required">{{__('locale.labels.name')}}</label>
+                                                <input type="text" id="name"
+                                                       class="form-control @error('name') is-invalid @enderror"
+                                                       value="{{ old('name') }}" name="name" required>
                                                 @error('name')
                                                 <p><small class="text-danger">{{ $message }}</small></p>
                                                 @enderror
@@ -36,8 +40,11 @@
 
                                         <div class="col-12">
                                             <div class="mb-1">
-                                                <label for="price" class="form-label required">{{__('locale.plans.price')}}</label>
-                                                <input type="text" id="price" class="form-control text-right @error('price') is-invalid @enderror" value="{{ old('price') }}" name="price" required>
+                                                <label for="price"
+                                                       class="form-label required">{{__('locale.plans.price')}}</label>
+                                                <input type="text" id="price"
+                                                       class="form-control text-right @error('price') is-invalid @enderror"
+                                                       value="{{ old('price') }}" name="price" required>
                                                 @error('price')
                                                 <p><small class="text-danger">{{ $message }}</small></p>
                                                 @enderror
@@ -47,12 +54,12 @@
 
                                         <div class="col-12">
                                             <div class="mb-1">
-                                                <label for="billing_cycle" class="form-label required">{{__('locale.plans.billing_cycle')}}</label>
+                                                <label for="billing_cycle"
+                                                       class="form-label required">{{__('locale.plans.billing_cycle')}}</label>
                                                 <select class="form-select" id="billing_cycle" name="billing_cycle">
-                                                    <option value="daily" {{ old('billing_cycle') == 'daily' ? 'selected': null }}> {{__('locale.labels.daily')}}</option>
-                                                    <option value="monthly" selected }}>  {{__('locale.labels.monthly')}}</option>
-                                                    <option value="yearly" {{ old('billing_cycle') == 'yearly' ? 'selected': null }}>  {{__('locale.labels.yearly')}}</option>
-                                                    <option value="custom" {{ old('billing_cycle') == 'custom' ? 'selected': null }}>  {{__('locale.labels.custom')}}</option>
+                                                    @foreach (\App\Enums\BillingCycleEnum::getAllValues() as $cycle)
+                                                        <option value="{{ $cycle }}" {{ old('billing_cycle') || 'monthly' == $cycle ? 'selected': null }}> {{__('locale.labels.'.$cycle)}}</option>
+                                                    @endforeach
                                                 </select>
                                             </div>
                                             @error('billing_cycle')
@@ -63,8 +70,11 @@
 
                                         <div class="col-sm-6 col-12 show-custom">
                                             <div class="mb-1">
-                                                <label for="frequency_amount" class="form-label required">{{__('locale.plans.frequency_amount')}}</label>
-                                                <input type="text" id="frequency_amount" class="form-control text-right @error('frequency_amount') is-invalid @enderror" value="{{ old('frequency_amount') }}" name="frequency_amount">
+                                                <label for="frequency_amount"
+                                                       class="form-label required">{{__('locale.plans.frequency_amount')}}</label>
+                                                <input type="text" id="frequency_amount"
+                                                       class="form-control text-right @error('frequency_amount') is-invalid @enderror"
+                                                       value="{{ old('frequency_amount') }}" name="frequency_amount">
                                                 @error('frequency_amount')
                                                 <p><small class="text-danger">{{ $message }}</small></p>
                                                 @enderror
@@ -73,7 +83,8 @@
 
                                         <div class="col-sm-6 col-12 show-custom">
                                             <div class="mb-1">
-                                                <label for="frequency_unit" class="form-label required">{{__('locale.plans.frequency_unit')}}</label>
+                                                <label for="frequency_unit"
+                                                       class="form-label required">{{__('locale.plans.frequency_unit')}}</label>
                                                 <select class="form-select" id="frequency_unit" name="frequency_unit">
                                                     <option value="day"> {{__('locale.labels.day')}}</option>
                                                     <option value="week">  {{__('locale.labels.week')}}</option>
@@ -89,7 +100,8 @@
 
                                         <div class="col-12">
                                             <div class="mb-1">
-                                                <label for="currency_id" class="form-label required">{{__('locale.labels.currency')}}</label>
+                                                <label for="currency_id"
+                                                       class="form-label required">{{__('locale.labels.currency')}}</label>
                                                 <select class="form-select select2" id="currency_id" name="currency_id">
                                                     @foreach($currencies as $currency)
                                                         <option value="{{$currency->id}}"> {{ $currency->name }}
@@ -107,8 +119,11 @@
                                         <div class="col-12">
                                             <div class="mb-1">
                                                 <div class="form-check me-3 me-lg-5 mt-1">
-                                                    <input type="checkbox" class="form-check-input" id="show_in_customer" checked value="true" name="show_in_customer">
-                                                    <label for="show_in_customer" class="form-label">{{__('locale.plans.show_in_customer')}}</label>
+                                                    <input type="checkbox" class="form-check-input"
+                                                           id="show_in_customer" checked value="true"
+                                                           name="show_in_customer">
+                                                    <label for="show_in_customer"
+                                                           class="form-label">{{__('locale.plans.show_in_customer')}}</label>
                                                 </div>
                                             </div>
                                         </div>
@@ -116,10 +131,15 @@
                                         <div class="col-12">
                                             <div class="mb-1">
                                                 <div class="form-check me-3 me-lg-5 mt-1">
-                                                    <input type="checkbox" class="form-check-input" id="tax_billing_required" value="true" name="tax_billing_required">
-                                                    <label for="tax_billing_required" class="form-label">{{__('locale.plans.billing_information_required')}}</label>
+                                                    <input type="checkbox" class="form-check-input"
+                                                           id="tax_billing_required" value="true"
+                                                           name="tax_billing_required">
+                                                    <label for="tax_billing_required"
+                                                           class="form-label">{{__('locale.plans.billing_information_required')}}</label>
                                                 </div>
-                                                <p><small class="text-muted">{{__('locale.plans.ask_tax_billing_information_subscribing_plan')}}</small></p>
+                                                <p>
+                                                    <small class="text-muted">{{__('locale.plans.ask_tax_billing_information_subscribing_plan')}}</small>
+                                                </p>
 
                                             </div>
                                         </div>
@@ -127,10 +147,14 @@
                                         <div class="col-12">
                                             <div class="mb-1">
                                                 <div class="form-check me-3 me-lg-5 mt-1">
-                                                    <input type="checkbox" class="form-check-input" id="is_popular" value="true" name="is_popular">
-                                                    <label class="form-label" for="is_popular">{{__('locale.labels.is_popular')}}</label>
+                                                    <input type="checkbox" class="form-check-input" id="is_popular"
+                                                           value="true" name="is_popular">
+                                                    <label class="form-label"
+                                                           for="is_popular">{{__('locale.labels.is_popular')}}</label>
                                                 </div>
-                                                <p><small class="text-muted">{{__('locale.plans.set_this_plan_as_popular')}}</small></p>
+                                                <p>
+                                                    <small class="text-muted">{{__('locale.plans.set_this_plan_as_popular')}}</small>
+                                                </p>
                                             </div>
                                         </div>
 
@@ -138,10 +162,13 @@
                                         <div class="col-12">
                                             <div class="mb-1">
                                                 <div class="form-check me-3 me-lg-5 mt-1">
-                                                    <input type="checkbox" class="form-check-input" id="is_dlt" value="true" name="is_dlt">
-                                                    <label class="form-label" for="dlt">{{__('locale.labels.dlt')}}</label>
+                                                    <input type="checkbox" class="form-check-input" id="is_dlt"
+                                                           value="true" name="is_dlt">
+                                                    <label class="form-label"
+                                                           for="dlt">{{__('locale.labels.dlt')}}</label>
                                                 </div>
-                                                <p><small class="text-muted">{{__('locale.labels.trai_dlt')}}</small></p>
+                                                <p><small class="text-muted">{{__('locale.labels.trai_dlt')}}</small>
+                                                </p>
                                             </div>
                                         </div>
 
@@ -166,7 +193,6 @@
         </div>
     </section>
     <!-- // Basic Vertical form layout section end -->
-
 
 @endsection
 

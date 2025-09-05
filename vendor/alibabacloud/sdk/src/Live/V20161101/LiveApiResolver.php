@@ -24,6 +24,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method AddLiveDomain addLiveDomain(array $options = [])
  * @method AddLiveDomainMapping addLiveDomainMapping(array $options = [])
  * @method AddLiveDomainPlayMapping addLiveDomainPlayMapping(array $options = [])
+ * @method AddLiveMessageGroupBand addLiveMessageGroupBand(array $options = [])
  * @method AddLivePackageConfig addLivePackageConfig(array $options = [])
  * @method AddLivePullStreamInfoConfig addLivePullStreamInfoConfig(array $options = [])
  * @method AddLiveRecordNotifyConfig addLiveRecordNotifyConfig(array $options = [])
@@ -39,11 +40,13 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method AddShowIntoShowList addShowIntoShowList(array $options = [])
  * @method AddStudioLayout addStudioLayout(array $options = [])
  * @method AddTrancodeSEI addTrancodeSEI(array $options = [])
+ * @method BanLiveMessageGroup banLiveMessageGroup(array $options = [])
  * @method BatchDeleteLiveDomainConfigs batchDeleteLiveDomainConfigs(array $options = [])
  * @method BatchGetOnlineUsers batchGetOnlineUsers(array $options = [])
  * @method BatchSetLiveDomainConfigs batchSetLiveDomainConfigs(array $options = [])
  * @method CancelMuteAllGroupUser cancelMuteAllGroupUser(array $options = [])
  * @method CancelMuteGroupUser cancelMuteGroupUser(array $options = [])
+ * @method ChangeLiveDomainResourceGroup changeLiveDomainResourceGroup(array $options = [])
  * @method CheckLiveMessageUsersInGroup checkLiveMessageUsersInGroup(array $options = [])
  * @method CheckLiveMessageUsersOnline checkLiveMessageUsersOnline(array $options = [])
  * @method CloseLiveShift closeLiveShift(array $options = [])
@@ -53,10 +56,12 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method CreateCustomTemplate createCustomTemplate(array $options = [])
  * @method CreateEdgeTranscodeJob createEdgeTranscodeJob(array $options = [])
  * @method CreateEventSub createEventSub(array $options = [])
+ * @method CreateLiveAIStudio createLiveAIStudio(array $options = [])
  * @method CreateLiveDelayConfig createLiveDelayConfig(array $options = [])
  * @method CreateLiveMessageApp createLiveMessageApp(array $options = [])
  * @method CreateLiveMessageGroup createLiveMessageGroup(array $options = [])
  * @method CreateLivePrivateLine createLivePrivateLine(array $options = [])
+ * @method CreateLivePullToPush createLivePullToPush(array $options = [])
  * @method CreateLiveRealTimeLogDelivery createLiveRealTimeLogDelivery(array $options = [])
  * @method CreateLiveStreamMonitor createLiveStreamMonitor(array $options = [])
  * @method CreateLiveStreamRecordIndexFiles createLiveStreamRecordIndexFiles(array $options = [])
@@ -66,6 +71,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method CreateRoomRealTimeStreamAddress createRoomRealTimeStreamAddress(array $options = [])
  * @method CreateRtcAsrTask createRtcAsrTask(array $options = [])
  * @method CreateRtcMPUEventSub createRtcMPUEventSub(array $options = [])
+ * @method CreateRTCWhipStreamAddress createRTCWhipStreamAddress(array $options = [])
  * @method DeleteCaster deleteCaster(array $options = [])
  * @method DeleteCasterComponent deleteCasterComponent(array $options = [])
  * @method DeleteCasterEpisode deleteCasterEpisode(array $options = [])
@@ -79,6 +85,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DeleteEdgeTranscodeJob deleteEdgeTranscodeJob(array $options = [])
  * @method DeleteEventSub deleteEventSub(array $options = [])
  * @method DeleteLiveAIProduceRules deleteLiveAIProduceRules(array $options = [])
+ * @method DeleteLiveAIStudio deleteLiveAIStudio(array $options = [])
  * @method DeleteLiveAISubtitle deleteLiveAISubtitle(array $options = [])
  * @method DeleteLiveAppRecordConfig deleteLiveAppRecordConfig(array $options = [])
  * @method DeleteLiveAppSnapshotConfig deleteLiveAppSnapshotConfig(array $options = [])
@@ -98,6 +105,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DeleteLivePackageConfig deleteLivePackageConfig(array $options = [])
  * @method DeleteLivePrivateLine deleteLivePrivateLine(array $options = [])
  * @method DeleteLivePullStreamInfoConfig deleteLivePullStreamInfoConfig(array $options = [])
+ * @method DeleteLivePullToPush deleteLivePullToPush(array $options = [])
  * @method DeleteLiveRealtimeLogDelivery deleteLiveRealtimeLogDelivery(array $options = [])
  * @method DeleteLiveRealTimeLogLogstore deleteLiveRealTimeLogLogstore(array $options = [])
  * @method DeleteLiveRecordNotifyConfig deleteLiveRecordNotifyConfig(array $options = [])
@@ -132,7 +140,6 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeCasterSceneAudio describeCasterSceneAudio(array $options = [])
  * @method DescribeCasterScenes describeCasterScenes(array $options = [])
  * @method DescribeCasterStreamUrl describeCasterStreamUrl(array $options = [])
- * @method DescribeCasterSyncGroup describeCasterSyncGroup(array $options = [])
  * @method DescribeCasterVideoResources describeCasterVideoResources(array $options = [])
  * @method DescribeChannelParticipants describeChannelParticipants(array $options = [])
  * @method DescribeChannelUsers describeChannelUsers(array $options = [])
@@ -140,6 +147,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeDomainWithIntegrity describeDomainWithIntegrity(array $options = [])
  * @method DescribeHlsLiveStreamRealTimeBpsData describeHlsLiveStreamRealTimeBpsData(array $options = [])
  * @method DescribeLiveAIProduceRules describeLiveAIProduceRules(array $options = [])
+ * @method DescribeLiveAIStudio describeLiveAIStudio(array $options = [])
  * @method DescribeLiveAISubtitle describeLiveAISubtitle(array $options = [])
  * @method DescribeLiveAudioAuditConfig describeLiveAudioAuditConfig(array $options = [])
  * @method DescribeLiveAudioAuditNotifyConfig describeLiveAudioAuditNotifyConfig(array $options = [])
@@ -154,7 +162,6 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeLiveDetectPornData describeLiveDetectPornData(array $options = [])
  * @method DescribeLiveDomainBpsData describeLiveDomainBpsData(array $options = [])
  * @method DescribeLiveDomainBpsDataByLayer describeLiveDomainBpsDataByLayer(array $options = [])
- * @method DescribeLiveDomainBpsDataByTimeStamp describeLiveDomainBpsDataByTimeStamp(array $options = [])
  * @method DescribeLiveDomainByCertificate describeLiveDomainByCertificate(array $options = [])
  * @method DescribeLiveDomainCertificateInfo describeLiveDomainCertificateInfo(array $options = [])
  * @method DescribeLiveDomainConfigs describeLiveDomainConfigs(array $options = [])
@@ -166,6 +173,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeLiveDomainLogExTtl describeLiveDomainLogExTtl(array $options = [])
  * @method DescribeLiveDomainMapping describeLiveDomainMapping(array $options = [])
  * @method DescribeLiveDomainMonitoringUsageData describeLiveDomainMonitoringUsageData(array $options = [])
+ * @method DescribeLiveDomainMultiStreamConfig describeLiveDomainMultiStreamConfig(array $options = [])
  * @method DescribeLiveDomainOnlineUserNum describeLiveDomainOnlineUserNum(array $options = [])
  * @method DescribeLiveDomainPublishErrorCode describeLiveDomainPublishErrorCode(array $options = [])
  * @method DescribeLiveDomainPushBpsData describeLiveDomainPushBpsData(array $options = [])
@@ -175,19 +183,16 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeLiveDomainRealTimeHttpCodeData describeLiveDomainRealTimeHttpCodeData(array $options = [])
  * @method DescribeLiveDomainRealtimeLogDelivery describeLiveDomainRealtimeLogDelivery(array $options = [])
  * @method DescribeLiveDomainRealTimeTrafficData describeLiveDomainRealTimeTrafficData(array $options = [])
- * @method DescribeLiveDomainRecordData describeLiveDomainRecordData(array $options = [])
  * @method DescribeLiveDomainRecordUsageData describeLiveDomainRecordUsageData(array $options = [])
  * @method DescribeLiveDomainSnapshotData describeLiveDomainSnapshotData(array $options = [])
  * @method DescribeLiveDomainStagingConfig describeLiveDomainStagingConfig(array $options = [])
  * @method DescribeLiveDomainStreamTranscodeData describeLiveDomainStreamTranscodeData(array $options = [])
  * @method DescribeLiveDomainTimeShiftData describeLiveDomainTimeShiftData(array $options = [])
  * @method DescribeLiveDomainTrafficData describeLiveDomainTrafficData(array $options = [])
- * @method DescribeLiveDomainTranscodeData describeLiveDomainTranscodeData(array $options = [])
  * @method DescribeLiveDomainTranscodeParams describeLiveDomainTranscodeParams(array $options = [])
  * @method DescribeLiveDrmUsageData describeLiveDrmUsageData(array $options = [])
  * @method DescribeLiveEdgeTransfer describeLiveEdgeTransfer(array $options = [])
  * @method DescribeLiveGrtnDuration describeLiveGrtnDuration(array $options = [])
- * @method DescribeLiveGrtnTrafficUsage describeLiveGrtnTrafficUsage(array $options = [])
  * @method DescribeLiveHttpsDomainList describeLiveHttpsDomainList(array $options = [])
  * @method DescribeLiveInteractionMetricData describeLiveInteractionMetricData(array $options = [])
  * @method DescribeLiveIpInfo describeLiveIpInfo(array $options = [])
@@ -200,6 +205,8 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeLivePrivateLineAvailGA describeLivePrivateLineAvailGA(array $options = [])
  * @method DescribeLiveProducerUsageData describeLiveProducerUsageData(array $options = [])
  * @method DescribeLivePullStreamConfig describeLivePullStreamConfig(array $options = [])
+ * @method DescribeLivePullToPush describeLivePullToPush(array $options = [])
+ * @method DescribeLivePullToPushList describeLivePullToPushList(array $options = [])
  * @method DescribeLivePushProxyLog describeLivePushProxyLog(array $options = [])
  * @method DescribeLivePushProxyUsageData describeLivePushProxyUsageData(array $options = [])
  * @method DescribeLiveRealtimeDeliveryAcc describeLiveRealtimeDeliveryAcc(array $options = [])
@@ -221,7 +228,6 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeLiveStreamMerge describeLiveStreamMerge(array $options = [])
  * @method DescribeLiveStreamMetricDetailData describeLiveStreamMetricDetailData(array $options = [])
  * @method DescribeLiveStreamMonitorList describeLiveStreamMonitorList(array $options = [])
- * @method DescribeLiveStreamOptimizedFeatureConfig describeLiveStreamOptimizedFeatureConfig(array $options = [])
  * @method DescribeLiveStreamPreloadTasks describeLiveStreamPreloadTasks(array $options = [])
  * @method DescribeLiveStreamPushMetricDetailData describeLiveStreamPushMetricDetailData(array $options = [])
  * @method DescribeLiveStreamRecordContent describeLiveStreamRecordContent(array $options = [])
@@ -241,16 +247,17 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeLiveStreamTranscodeStreamNum describeLiveStreamTranscodeStreamNum(array $options = [])
  * @method DescribeLiveStreamWatermarkRules describeLiveStreamWatermarkRules(array $options = [])
  * @method DescribeLiveStreamWatermarks describeLiveStreamWatermarks(array $options = [])
- * @method DescribeLiveTagResources describeLiveTagResources(array $options = [])
  * @method DescribeLiveTopDomainsByFlow describeLiveTopDomainsByFlow(array $options = [])
+ * @method DescribeLiveTrafficDomainLog describeLiveTrafficDomainLog(array $options = [])
  * @method DescribeLiveUpVideoAudioInfo describeLiveUpVideoAudioInfo(array $options = [])
  * @method DescribeLiveUserBillPrediction describeLiveUserBillPrediction(array $options = [])
  * @method DescribeLiveUserDomains describeLiveUserDomains(array $options = [])
  * @method DescribeLiveUserTags describeLiveUserTags(array $options = [])
+ * @method DescribeLiveUserTrafficLog describeLiveUserTrafficLog(array $options = [])
+ * @method DescribeLiveVerifyContent describeLiveVerifyContent(array $options = [])
  * @method DescribeMeterLiveBypassDuration describeMeterLiveBypassDuration(array $options = [])
- * @method DescribeMeterLiveInteractionDau describeMeterLiveInteractionDau(array $options = [])
- * @method DescribeMeterLiveRtcDuration describeMeterLiveRtcDuration(array $options = [])
  * @method DescribeMixStreamList describeMixStreamList(array $options = [])
+ * @method DescribeRtcCloudRecordingFiles describeRtcCloudRecordingFiles(array $options = [])
  * @method DescribeRtcMPUEventSub describeRtcMPUEventSub(array $options = [])
  * @method DescribeRTSNativeSDKFirstFrameCost describeRTSNativeSDKFirstFrameCost(array $options = [])
  * @method DescribeRTSNativeSDKFirstFrameDelay describeRTSNativeSDKFirstFrameDelay(array $options = [])
@@ -262,6 +269,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method DescribeStudioLayouts describeStudioLayouts(array $options = [])
  * @method DescribeToutiaoLivePlay describeToutiaoLivePlay(array $options = [])
  * @method DescribeToutiaoLivePublish describeToutiaoLivePublish(array $options = [])
+ * @method DescribeUidOnlineStreams describeUidOnlineStreams(array $options = [])
  * @method DescribeUpBpsPeakData describeUpBpsPeakData(array $options = [])
  * @method DescribeUpBpsPeakOfLine describeUpBpsPeakOfLine(array $options = [])
  * @method DescribeUpPeakPublishStreamData describeUpPeakPublishStreamData(array $options = [])
@@ -310,6 +318,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method ListPlaylistItems listPlaylistItems(array $options = [])
  * @method ListRtcMPUEventSubRecord listRtcMPUEventSubRecord(array $options = [])
  * @method ListRtcMPUTaskDetail listRtcMPUTaskDetail(array $options = [])
+ * @method LiveUpstreamQosData liveUpstreamQosData(array $options = [])
  * @method MiguLivePullToPushStart miguLivePullToPushStart(array $options = [])
  * @method MiguLivePullToPushStatus miguLivePullToPushStatus(array $options = [])
  * @method ModifyCasterComponent modifyCasterComponent(array $options = [])
@@ -317,6 +326,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method ModifyCasterLayout modifyCasterLayout(array $options = [])
  * @method ModifyCasterProgram modifyCasterProgram(array $options = [])
  * @method ModifyCasterVideoResource modifyCasterVideoResource(array $options = [])
+ * @method ModifyLiveAIStudio modifyLiveAIStudio(array $options = [])
  * @method ModifyLiveDomainSchdmByProperty modifyLiveDomainSchdmByProperty(array $options = [])
  * @method ModifyLiveMessageAppAudit modifyLiveMessageAppAudit(array $options = [])
  * @method ModifyLiveMessageAppCallback modifyLiveMessageAppCallback(array $options = [])
@@ -332,14 +342,17 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method OpenLiveShift openLiveShift(array $options = [])
  * @method PlayChoosenShow playChoosenShow(array $options = [])
  * @method PublishLiveStagingConfigToProduction publishLiveStagingConfigToProduction(array $options = [])
+ * @method QueryLiveDomainMultiStreamList queryLiveDomainMultiStreamList(array $options = [])
  * @method QueryMessageApp queryMessageApp(array $options = [])
  * @method QueryRtcAsrTasks queryRtcAsrTasks(array $options = [])
  * @method QuerySnapshotCallbackAuth querySnapshotCallbackAuth(array $options = [])
  * @method RealTimeRecordCommand realTimeRecordCommand(array $options = [])
  * @method RecoverLiveMessageDeletedGroup recoverLiveMessageDeletedGroup(array $options = [])
+ * @method RemoveLiveMessageGroupBand removeLiveMessageGroupBand(array $options = [])
  * @method RemoveShowFromShowList removeShowFromShowList(array $options = [])
  * @method RemoveTerminals removeTerminals(array $options = [])
  * @method RestartCaster restartCaster(array $options = [])
+ * @method RestartLivePullToPush restartLivePullToPush(array $options = [])
  * @method RestartTranscodeTask restartTranscodeTask(array $options = [])
  * @method ResumeLiveStream resumeLiveStream(array $options = [])
  * @method RollbackLiveStagingConfig rollbackLiveStagingConfig(array $options = [])
@@ -351,9 +364,10 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method SetCasterChannel setCasterChannel(array $options = [])
  * @method SetCasterConfig setCasterConfig(array $options = [])
  * @method SetCasterSceneConfig setCasterSceneConfig(array $options = [])
- * @method SetCasterSyncGroup setCasterSyncGroup(array $options = [])
- * @method SetCasterTimedEvent setCasterTimedEvent(array $options = [])
  * @method SetLiveDomainCertificate setLiveDomainCertificate(array $options = [])
+ * @method SetLiveDomainMultiStreamConfig setLiveDomainMultiStreamConfig(array $options = [])
+ * @method SetLiveDomainMultiStreamMaster setLiveDomainMultiStreamMaster(array $options = [])
+ * @method SetLiveDomainMultiStreamOptimalMode setLiveDomainMultiStreamOptimalMode(array $options = [])
  * @method SetLiveDomainStagingConfig setLiveDomainStagingConfig(array $options = [])
  * @method SetLiveEdgeTransfer setLiveEdgeTransfer(array $options = [])
  * @method SetLiveLazyPullStreamInfoConfig setLiveLazyPullStreamInfoConfig(array $options = [])
@@ -362,6 +376,7 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method SetLiveStreamDelayConfig setLiveStreamDelayConfig(array $options = [])
  * @method SetLiveStreamPreloadTasks setLiveStreamPreloadTasks(array $options = [])
  * @method SetLiveStreamsNotifyUrlConfig setLiveStreamsNotifyUrlConfig(array $options = [])
+ * @method SetShowListBackground setShowListBackground(array $options = [])
  * @method SetSnapshotCallbackAuth setSnapshotCallbackAuth(array $options = [])
  * @method StartCaster startCaster(array $options = [])
  * @method StartCasterScene startCasterScene(array $options = [])
@@ -370,18 +385,24 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method StartLiveMPUTask startLiveMPUTask(array $options = [])
  * @method StartLiveStreamMonitor startLiveStreamMonitor(array $options = [])
  * @method StartPlaylist startPlaylist(array $options = [])
+ * @method StartRtcCloudRecording startRtcCloudRecording(array $options = [])
  * @method StopCaster stopCaster(array $options = [])
  * @method StopCasterScene stopCasterScene(array $options = [])
  * @method StopEdgeTranscodeJob stopEdgeTranscodeJob(array $options = [])
  * @method StopLiveDomain stopLiveDomain(array $options = [])
  * @method StopLiveMPUTask stopLiveMPUTask(array $options = [])
+ * @method StopLivePullToPush stopLivePullToPush(array $options = [])
  * @method StopLiveStreamMonitor stopLiveStreamMonitor(array $options = [])
  * @method StopPlaylist stopPlaylist(array $options = [])
  * @method StopRtcAsrTask stopRtcAsrTask(array $options = [])
+ * @method StopRtcCloudRecording stopRtcCloudRecording(array $options = [])
  * @method TagLiveResources tagLiveResources(array $options = [])
+ * @method UnbanLiveMessageGroup unbanLiveMessageGroup(array $options = [])
  * @method UnTagLiveResources unTagLiveResources(array $options = [])
+ * @method UpdateCasterResourceGroup updateCasterResourceGroup(array $options = [])
  * @method UpdateCasterSceneAudio updateCasterSceneAudio(array $options = [])
  * @method UpdateCasterSceneConfig updateCasterSceneConfig(array $options = [])
+ * @method UpdateCustomLiveStreamTranscode updateCustomLiveStreamTranscode(array $options = [])
  * @method UpdateEdgeTranscodeJob updateEdgeTranscodeJob(array $options = [])
  * @method UpdateEventSub updateEventSub(array $options = [])
  * @method UpdateLiveAIProduceRules updateLiveAIProduceRules(array $options = [])
@@ -396,18 +417,21 @@ use AlibabaCloud\Client\Resolver\ApiResolver;
  * @method UpdateLiveMPUTask updateLiveMPUTask(array $options = [])
  * @method UpdateLivePackageConfig updateLivePackageConfig(array $options = [])
  * @method UpdateLivePullStreamInfoConfig updateLivePullStreamInfoConfig(array $options = [])
+ * @method UpdateLivePullToPush updateLivePullToPush(array $options = [])
  * @method UpdateLiveRecordNotifyConfig updateLiveRecordNotifyConfig(array $options = [])
  * @method UpdateLiveRecordVodConfig updateLiveRecordVodConfig(array $options = [])
  * @method UpdateLiveSnapshotDetectPornConfig updateLiveSnapshotDetectPornConfig(array $options = [])
  * @method UpdateLiveSnapshotNotifyConfig updateLiveSnapshotNotifyConfig(array $options = [])
  * @method UpdateLiveStreamMonitor updateLiveStreamMonitor(array $options = [])
+ * @method UpdateLiveStreamTranscode updateLiveStreamTranscode(array $options = [])
  * @method UpdateLiveStreamWatermark updateLiveStreamWatermark(array $options = [])
  * @method UpdateLiveStreamWatermarkRule updateLiveStreamWatermarkRule(array $options = [])
- * @method UpdateLiveTopLevelDomain updateLiveTopLevelDomain(array $options = [])
  * @method UpdateMessageApp updateMessageApp(array $options = [])
  * @method UpdateMessageGroup updateMessageGroup(array $options = [])
  * @method UpdateMixStream updateMixStream(array $options = [])
+ * @method UpdateRtcCloudRecording updateRtcCloudRecording(array $options = [])
  * @method UpdateRtcMPUEventSub updateRtcMPUEventSub(array $options = [])
+ * @method UpdateRtsLiveStreamTranscode updateRtsLiveStreamTranscode(array $options = [])
  * @method VerifyLiveDomainOwner verifyLiveDomainOwner(array $options = [])
  */
 class LiveApiResolver extends ApiResolver
@@ -794,6 +818,8 @@ class AddCustomLiveStreamTranscode extends Rpc
 /**
  * @method string getDescription()
  * @method $this withDescription($value)
+ * @method string getSuffix()
+ * @method $this withSuffix($value)
  * @method string getSubtitleName()
  * @method $this withSubtitleName($value)
  * @method string getApp()
@@ -802,6 +828,8 @@ class AddCustomLiveStreamTranscode extends Rpc
  * @method $this withOwnerId($value)
  * @method string getIsLazy()
  * @method $this withIsLazy($value)
+ * @method string getStudioName()
+ * @method $this withStudioName($value)
  * @method string getLiveTemplate()
  * @method $this withLiveTemplate($value)
  * @method string getDomain()
@@ -1058,10 +1086,13 @@ class AddLiveDetectNotifyConfig extends Rpc
 }
 
 /**
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getSecurityToken()
  * @method $this withSecurityToken($value)
  * @method string getScope()
  * @method $this withScope($value)
+ * @method array getTag()
  * @method string getTopLevelDomain()
  * @method $this withTopLevelDomain($value)
  * @method string getOwnerAccount()
@@ -1079,6 +1110,26 @@ class AddLiveDetectNotifyConfig extends Rpc
  */
 class AddLiveDomain extends Rpc
 {
+
+    /**
+     * @param array $tag
+     *
+     * @return $this
+     */
+	public function withTag(array $tag)
+	{
+	    $this->data['Tag'] = $tag;
+		foreach ($tag as $depth1 => $depth1Value) {
+			if(isset($depth1Value['Value'])){
+				$this->options['query']['Tag.' . ($depth1 + 1) . '.Value'] = $depth1Value['Value'];
+			}
+			if(isset($depth1Value['Key'])){
+				$this->options['query']['Tag.' . ($depth1 + 1) . '.Key'] = $depth1Value['Key'];
+			}
+		}
+
+		return $this;
+    }
 }
 
 /**
@@ -1105,6 +1156,23 @@ class AddLiveDomainMapping extends Rpc
  */
 class AddLiveDomainPlayMapping extends Rpc
 {
+}
+
+/**
+ * @method string getBannedUsers()
+ * @method $this withBannedUsers($value)
+ * @method string getGroupId()
+ * @method $this withGroupId($value)
+ * @method string getDataCenter()
+ * @method $this withDataCenter($value)
+ * @method string getAppId()
+ * @method $this withAppId($value)
+ */
+class AddLiveMessageGroupBand extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -1540,6 +1608,23 @@ class AddTrancodeSEI extends Rpc
 }
 
 /**
+ * @method string getGroupId()
+ * @method $this withGroupId($value)
+ * @method string getExceptUsers()
+ * @method $this withExceptUsers($value)
+ * @method string getDataCenter()
+ * @method $this withDataCenter($value)
+ * @method string getAppId()
+ * @method $this withAppId($value)
+ */
+class BanLiveMessageGroup extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getFunctionNames()
  * @method $this withFunctionNames($value)
  * @method string getDomainNames()
@@ -1758,6 +1843,21 @@ class CancelMuteGroupUser extends Rpc
 }
 
 /**
+ * @method string getDomainName()
+ * @method $this withDomainName($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getNewResourceGroupId()
+ * @method $this withNewResourceGroupId($value)
+ */
+class ChangeLiveDomainResourceGroup extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getGroupId()
  * @method $this withGroupId($value)
  * @method string getDataCenter()
@@ -1834,8 +1934,11 @@ class CopyCasterSceneConfig extends Rpc
 /**
  * @method string getClientToken()
  * @method $this withClientToken($value)
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getCasterName()
  * @method $this withCasterName($value)
+ * @method array getTag()
  * @method string getCasterTemplate()
  * @method $this withCasterTemplate($value)
  * @method string getExpireTime()
@@ -1853,6 +1956,26 @@ class CopyCasterSceneConfig extends Rpc
  */
 class CreateCaster extends Rpc
 {
+
+    /**
+     * @param array $tag
+     *
+     * @return $this
+     */
+	public function withTag(array $tag)
+	{
+	    $this->data['Tag'] = $tag;
+		foreach ($tag as $depth1 => $depth1Value) {
+			if(isset($depth1Value['Key'])){
+				$this->options['query']['Tag.' . ($depth1 + 1) . '.Key'] = $depth1Value['Key'];
+			}
+			if(isset($depth1Value['Value'])){
+				$this->options['query']['Tag.' . ($depth1 + 1) . '.Value'] = $depth1Value['Value'];
+			}
+		}
+
+		return $this;
+    }
 }
 
 /**
@@ -1930,6 +2053,43 @@ class CreateEventSub extends Rpc
 }
 
 /**
+ * @method string getBackgroundResourceId()
+ * @method $this withBackgroundResourceId($value)
+ * @method string getDescription()
+ * @method $this withDescription($value)
+ * @method string getMediaLayout()
+ * @method $this withMediaLayout($value)
+ * @method string getBackgroundType()
+ * @method $this withBackgroundType($value)
+ * @method string getMattingType()
+ * @method $this withMattingType($value)
+ * @method string getMediaResourceUrl()
+ * @method $this withMediaResourceUrl($value)
+ * @method string getHeight()
+ * @method $this withHeight($value)
+ * @method string getBackgroundResourceUrl()
+ * @method $this withBackgroundResourceUrl($value)
+ * @method string getMediaResourceId()
+ * @method $this withMediaResourceId($value)
+ * @method string getMattingLayout()
+ * @method $this withMattingLayout($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getStudioName()
+ * @method $this withStudioName($value)
+ * @method string getWidth()
+ * @method $this withWidth($value)
+ * @method string getMediaType()
+ * @method $this withMediaType($value)
+ */
+class CreateLiveAIStudio extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getDelayTime()
  * @method $this withDelayTime($value)
  * @method string getStream()
@@ -1948,8 +2108,12 @@ class CreateLiveDelayConfig extends Rpc
 }
 
 /**
+ * @method string getStreamSupport()
+ * @method $this withStreamSupport($value)
  * @method string getDataCenter()
  * @method $this withDataCenter($value)
+ * @method string getRichTextSupport()
+ * @method $this withRichTextSupport($value)
  * @method string getMsgLifeCycle()
  * @method $this withMsgLifeCycle($value)
  * @method string getAppName()
@@ -2015,6 +2179,45 @@ class CreateLiveMessageGroup extends Rpc
  */
 class CreateLivePrivateLine extends Rpc
 {
+}
+
+/**
+ * @method string getFileIndex()
+ * @method $this withFileIndex($value)
+ * @method string getRetryCount()
+ * @method $this withRetryCount($value)
+ * @method string getTaskName()
+ * @method $this withTaskName($value)
+ * @method string getStartTime()
+ * @method $this withStartTime($value)
+ * @method string getRepeatNumber()
+ * @method $this withRepeatNumber($value)
+ * @method string getSourceProtocol()
+ * @method $this withSourceProtocol($value)
+ * @method string getSourceType()
+ * @method $this withSourceType($value)
+ * @method string getOffset()
+ * @method $this withOffset($value)
+ * @method string getDstUrl()
+ * @method $this withDstUrl($value)
+ * @method string getEndTime()
+ * @method $this withEndTime($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getSourceUrls()
+ * @method $this withSourceUrls($value)
+ * @method string getRetryInterval()
+ * @method $this withRetryInterval($value)
+ * @method string getCallbackUrl()
+ * @method $this withCallbackUrl($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class CreateLivePullToPush extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -2275,6 +2478,27 @@ class CreateRtcMPUEventSub extends Rpc
 }
 
 /**
+ * @method string getExpireTime()
+ * @method $this withExpireTime($value)
+ * @method string getClientToken()
+ * @method $this withClientToken($value)
+ * @method string getUserId()
+ * @method $this withUserId($value)
+ * @method string getAppId()
+ * @method $this withAppId($value)
+ * @method string getDisplayName()
+ * @method $this withDisplayName($value)
+ * @method string getChannelId()
+ * @method $this withChannelId($value)
+ */
+class CreateRTCWhipStreamAddress extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getCasterId()
  * @method $this withCasterId($value)
  * @method string getOwnerId()
@@ -2422,6 +2646,19 @@ class DeleteEventSub extends Rpc
  */
 class DeleteLiveAIProduceRules extends Rpc
 {
+}
+
+/**
+ * @method string getStudioId()
+ * @method $this withStudioId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DeleteLiveAIStudio extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -2695,6 +2932,24 @@ class DeleteLivePrivateLine extends Rpc
  */
 class DeleteLivePullStreamInfoConfig extends Rpc
 {
+}
+
+/**
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class DeleteLivePullToPush extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
 }
 
 /**
@@ -3132,10 +3387,13 @@ class DescribeCasterProgram extends Rpc
  * @method $this withStartTime($value)
  * @method string getPageNum()
  * @method $this withPageNum($value)
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getCasterName()
  * @method $this withCasterName($value)
  * @method string getPageSize()
  * @method $this withPageSize($value)
+ * @method array getTag()
  * @method string getNormType()
  * @method $this withNormType($value)
  * @method string getCasterId()
@@ -3153,6 +3411,26 @@ class DescribeCasterProgram extends Rpc
  */
 class DescribeCasters extends Rpc
 {
+
+    /**
+     * @param array $tag
+     *
+     * @return $this
+     */
+	public function withTag(array $tag)
+	{
+	    $this->data['Tag'] = $tag;
+		foreach ($tag as $depth1 => $depth1Value) {
+			if(isset($depth1Value['Key'])){
+				$this->options['query']['Tag.' . ($depth1 + 1) . '.Key'] = $depth1Value['Key'];
+			}
+			if(isset($depth1Value['Value'])){
+				$this->options['query']['Tag.' . ($depth1 + 1) . '.Value'] = $depth1Value['Value'];
+			}
+		}
+
+		return $this;
+    }
 }
 
 /**
@@ -3186,16 +3464,6 @@ class DescribeCasterScenes extends Rpc
  * @method $this withOwnerId($value)
  */
 class DescribeCasterStreamUrl extends Rpc
-{
-}
-
-/**
- * @method string getCasterId()
- * @method $this withCasterId($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- */
-class DescribeCasterSyncGroup extends Rpc
 {
 }
 
@@ -3312,6 +3580,25 @@ class DescribeHlsLiveStreamRealTimeBpsData extends Rpc
  */
 class DescribeLiveAIProduceRules extends Rpc
 {
+}
+
+/**
+ * @method string getPageNumber()
+ * @method $this withPageNumber($value)
+ * @method string getPageSize()
+ * @method $this withPageSize($value)
+ * @method string getStudioId()
+ * @method $this withStudioId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getStudioName()
+ * @method $this withStudioName($value)
+ */
+class DescribeLiveAIStudio extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -3663,22 +3950,6 @@ class DescribeLiveDomainBpsDataByLayer extends Rpc
 }
 
 /**
- * @method string getLocationNames()
- * @method $this withLocationNames($value)
- * @method string getIspNames()
- * @method $this withIspNames($value)
- * @method string getDomainName()
- * @method $this withDomainName($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- * @method string getTimePoint()
- * @method $this withTimePoint($value)
- */
-class DescribeLiveDomainBpsDataByTimeStamp extends Rpc
-{
-}
-
-/**
  * @method string getOwnerId()
  * @method $this withOwnerId($value)
  * @method string getSSLStatus()
@@ -3844,6 +4115,22 @@ class DescribeLiveDomainMonitoringUsageData extends Rpc
 }
 
 /**
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ */
+class DescribeLiveDomainMultiStreamConfig extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
+}
+
+/**
  * @method string getQueryTime()
  * @method $this withQueryTime($value)
  * @method string getDomainName()
@@ -3998,22 +4285,6 @@ class DescribeLiveDomainRealTimeTrafficData extends Rpc
 /**
  * @method string getStartTime()
  * @method $this withStartTime($value)
- * @method string getRecordType()
- * @method $this withRecordType($value)
- * @method string getDomainName()
- * @method $this withDomainName($value)
- * @method string getEndTime()
- * @method $this withEndTime($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- */
-class DescribeLiveDomainRecordData extends Rpc
-{
-}
-
-/**
- * @method string getStartTime()
- * @method $this withStartTime($value)
  * @method string getSplitBy()
  * @method $this withSplitBy($value)
  * @method string getDomainName()
@@ -4114,20 +4385,6 @@ class DescribeLiveDomainTrafficData extends Rpc
 }
 
 /**
- * @method string getStartTime()
- * @method $this withStartTime($value)
- * @method string getDomainName()
- * @method $this withDomainName($value)
- * @method string getEndTime()
- * @method $this withEndTime($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- */
-class DescribeLiveDomainTranscodeData extends Rpc
-{
-}
-
-/**
  * @method string getPushdomain()
  * @method string getSecurityToken()
  * @method $this withSecurityToken($value)
@@ -4220,26 +4477,6 @@ class DescribeLiveEdgeTransfer extends Rpc
  * @method $this withInterval($value)
  */
 class DescribeLiveGrtnDuration extends Rpc
-{
-}
-
-/**
- * @method string getStartTime()
- * @method $this withStartTime($value)
- * @method string getArea()
- * @method $this withArea($value)
- * @method string getEndTime()
- * @method $this withEndTime($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- * @method string getField()
- * @method $this withField($value)
- * @method string getAppId()
- * @method $this withAppId($value)
- * @method string getInterval()
- * @method $this withInterval($value)
- */
-class DescribeLiveGrtnTrafficUsage extends Rpc
 {
 }
 
@@ -4442,6 +4679,50 @@ class DescribeLiveProducerUsageData extends Rpc
  */
 class DescribeLivePullStreamConfig extends Rpc
 {
+}
+
+/**
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class DescribeLivePullToPush extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
+}
+
+/**
+ * @method string getTaskName()
+ * @method $this withTaskName($value)
+ * @method string getPageNumber()
+ * @method $this withPageNumber($value)
+ * @method string getPageSize()
+ * @method $this withPageSize($value)
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getDstUrl()
+ * @method $this withDstUrl($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class DescribeLivePullToPushList extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
 }
 
 /**
@@ -4804,18 +5085,6 @@ class DescribeLiveStreamMonitorList extends Rpc
 }
 
 /**
- * @method string getConfigName()
- * @method $this withConfigName($value)
- * @method string getDomainName()
- * @method $this withDomainName($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- */
-class DescribeLiveStreamOptimizedFeatureConfig extends Rpc
-{
-}
-
-/**
  * @method string getStartTime()
  * @method $this withStartTime($value)
  * @method string getPageNum()
@@ -5008,6 +5277,8 @@ class DescribeLiveStreamsNotifyRecords extends Rpc
 }
 
 /**
+ * @method string getNotifyType()
+ * @method $this withNotifyType($value)
  * @method string getDomainName()
  * @method $this withDomainName($value)
  * @method string getOwnerId()
@@ -5024,10 +5295,14 @@ class DescribeLiveStreamsNotifyUrlConfig extends Rpc
  * @method $this withStartTime($value)
  * @method string getPageNum()
  * @method $this withPageNum($value)
+ * @method string getType()
+ * @method $this withType($value)
  * @method string getAppName()
  * @method $this withAppName($value)
  * @method string getPageSize()
  * @method $this withPageSize($value)
+ * @method string getIsGetCurrentRate()
+ * @method $this withIsGetCurrentRate($value)
  * @method string getStreamName()
  * @method $this withStreamName($value)
  * @method string getQueryType()
@@ -5142,6 +5417,8 @@ class DescribeLiveStreamTranscodeMetricData extends Rpc
  * @method $this withDomainName($value)
  * @method string getOwnerId()
  * @method $this withOwnerId($value)
+ * @method string getSplitType()
+ * @method $this withSplitType($value)
  */
 class DescribeLiveStreamTranscodeStreamNum extends Rpc
 {
@@ -5178,55 +5455,6 @@ class DescribeLiveStreamWatermarks extends Rpc
 }
 
 /**
- * @method string getScope()
- * @method $this withScope($value)
- * @method array getTag()
- * @method array getResourceId()
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- * @method string getResourceType()
- * @method $this withResourceType($value)
- */
-class DescribeLiveTagResources extends Rpc
-{
-
-    /**
-     * @param array $tag
-     *
-     * @return $this
-     */
-	public function withTag(array $tag)
-	{
-	    $this->data['Tag'] = $tag;
-		foreach ($tag as $depth1 => $depth1Value) {
-			if(isset($depth1Value['Key'])){
-				$this->options['query']['Tag.' . ($depth1 + 1) . '.Key'] = $depth1Value['Key'];
-			}
-			if(isset($depth1Value['Value'])){
-				$this->options['query']['Tag.' . ($depth1 + 1) . '.Value'] = $depth1Value['Value'];
-			}
-		}
-
-		return $this;
-    }
-
-    /**
-     * @param array $resourceId
-     *
-     * @return $this
-     */
-	public function withResourceId(array $resourceId)
-	{
-	    $this->data['ResourceId'] = $resourceId;
-		foreach ($resourceId as $i => $iValue) {
-			$this->options['query']['ResourceId.' . ($i + 1)] = $iValue;
-		}
-
-		return $this;
-    }
-}
-
-/**
  * @method string getStartTime()
  * @method $this withStartTime($value)
  * @method string getLimit()
@@ -5238,6 +5466,27 @@ class DescribeLiveTagResources extends Rpc
  */
 class DescribeLiveTopDomainsByFlow extends Rpc
 {
+}
+
+/**
+ * @method string getStartTime()
+ * @method $this withStartTime($value)
+ * @method string getPageNumber()
+ * @method $this withPageNumber($value)
+ * @method string getPageSize()
+ * @method $this withPageSize($value)
+ * @method string getDomainName()
+ * @method $this withDomainName($value)
+ * @method string getEndTime()
+ * @method $this withEndTime($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeLiveTrafficDomainLog extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -5269,6 +5518,8 @@ class DescribeLiveUserBillPrediction extends Rpc
 /**
  * @method string getPageNumber()
  * @method $this withPageNumber($value)
+ * @method string getResourceGroupId()
+ * @method $this withResourceGroupId($value)
  * @method string getSecurityToken()
  * @method $this withSecurityToken($value)
  * @method string getPageSize()
@@ -5320,6 +5571,37 @@ class DescribeLiveUserTags extends Rpc
 }
 
 /**
+ * @method string getStartTime()
+ * @method $this withStartTime($value)
+ * @method string getPageNumber()
+ * @method $this withPageNumber($value)
+ * @method string getPageSize()
+ * @method $this withPageSize($value)
+ * @method string getDomainName()
+ * @method $this withDomainName($value)
+ * @method string getEndTime()
+ * @method $this withEndTime($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeLiveUserTrafficLog extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
+ * @method string getDomainName()
+ * @method $this withDomainName($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeLiveVerifyContent extends Rpc
+{
+}
+
+/**
  * @method string getEndTime()
  * @method $this withEndTime($value)
  * @method string getStartTime()
@@ -5334,50 +5616,6 @@ class DescribeMeterLiveBypassDuration extends Rpc
 
     /** @var string */
     public $scheme = 'https';
-}
-
-/**
- * @method string getStartTs()
- * @method $this withStartTs($value)
- * @method string getServiceArea()
- * @method $this withServiceArea($value)
- * @method string getAppId()
- * @method $this withAppId($value)
- * @method string getEndTs()
- * @method $this withEndTs($value)
- * @method string getInterval()
- * @method $this withInterval($value)
- */
-class DescribeMeterLiveInteractionDau extends Rpc
-{
-}
-
-/**
- * @method string getEndTime()
- * @method $this withEndTime($value)
- * @method string getStartTime()
- * @method $this withStartTime($value)
- * @method string getServiceArea()
- * @method $this withServiceArea($value)
- * @method string getAppId()
- * @method string getInterval()
- * @method $this withInterval($value)
- */
-class DescribeMeterLiveRtcDuration extends Rpc
-{
-
-    /**
-     * @param string $value
-     *
-     * @return $this
-     */
-    public function withAppId($value)
-    {
-        $this->data['AppId'] = $value;
-        $this->options['query']['appId'] = $value;
-
-        return $this;
-    }
 }
 
 /**
@@ -5402,6 +5640,17 @@ class DescribeMeterLiveRtcDuration extends Rpc
  */
 class DescribeMixStreamList extends Rpc
 {
+}
+
+/**
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ */
+class DescribeRtcCloudRecordingFiles extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -5558,6 +5807,24 @@ class DescribeToutiaoLivePlay extends Rpc
  */
 class DescribeToutiaoLivePublish extends Rpc
 {
+}
+
+/**
+ * @method string getAppName()
+ * @method $this withAppName($value)
+ * @method string getDomainName()
+ * @method $this withDomainName($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ */
+class DescribeUidOnlineStreams extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
 }
 
 /**
@@ -6853,6 +7120,35 @@ class ListRtcMPUTaskDetail extends Rpc
 }
 
 /**
+ * @method string getCdnDomains()
+ * @method $this withCdnDomains($value)
+ * @method string getStartTime()
+ * @method $this withStartTime($value)
+ * @method string getCdnProvinces()
+ * @method $this withCdnProvinces($value)
+ * @method string getKwaiSidcs()
+ * @method $this withKwaiSidcs($value)
+ * @method string getKwaiTsc()
+ * @method $this withKwaiTsc($value)
+ * @method string getUpstreamDomains()
+ * @method $this withUpstreamDomains($value)
+ * @method string getEndTime()
+ * @method $this withEndTime($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getCdnIsps()
+ * @method $this withCdnIsps($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class LiveUpstreamQosData extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getMiguData()
  * @method $this withMiguData($value)
  * @method string getDomainName()
@@ -7122,6 +7418,43 @@ class ModifyCasterProgram extends Rpc
  */
 class ModifyCasterVideoResource extends Rpc
 {
+}
+
+/**
+ * @method string getBackgroundResourceId()
+ * @method $this withBackgroundResourceId($value)
+ * @method string getDescription()
+ * @method $this withDescription($value)
+ * @method string getMediaLayout()
+ * @method $this withMediaLayout($value)
+ * @method string getBackgroundType()
+ * @method $this withBackgroundType($value)
+ * @method string getMattingType()
+ * @method $this withMattingType($value)
+ * @method string getMediaResourceUrl()
+ * @method $this withMediaResourceUrl($value)
+ * @method string getHeight()
+ * @method $this withHeight($value)
+ * @method string getBackgroundResourceUrl()
+ * @method $this withBackgroundResourceUrl($value)
+ * @method string getMediaResourceId()
+ * @method $this withMediaResourceId($value)
+ * @method string getMattingLayout()
+ * @method $this withMattingLayout($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getStudioName()
+ * @method $this withStudioName($value)
+ * @method string getWidth()
+ * @method $this withWidth($value)
+ * @method string getMediaType()
+ * @method $this withMediaType($value)
+ */
+class ModifyLiveAIStudio extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -7504,6 +7837,32 @@ class PublishLiveStagingConfigToProduction extends Rpc
 }
 
 /**
+ * @method string getStartTime()
+ * @method $this withStartTime($value)
+ * @method string getPageNumber()
+ * @method $this withPageNumber($value)
+ * @method string getPageSize()
+ * @method $this withPageSize($value)
+ * @method string getStreamName()
+ * @method $this withStreamName($value)
+ * @method string getEndTime()
+ * @method $this withEndTime($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ */
+class QueryLiveDomainMultiStreamList extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
+}
+
+/**
  * @method string getSortType()
  * @method string getPageNum()
  * @method string getAppName()
@@ -7631,6 +7990,23 @@ class RecoverLiveMessageDeletedGroup extends Rpc
 }
 
 /**
+ * @method string getGroupId()
+ * @method $this withGroupId($value)
+ * @method string getDataCenter()
+ * @method $this withDataCenter($value)
+ * @method string getUnbannedUsers()
+ * @method $this withUnbannedUsers($value)
+ * @method string getAppId()
+ * @method $this withAppId($value)
+ */
+class RemoveLiveMessageGroupBand extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getIsBatchMode()
  * @method array getShowIdList()
  * @method string getCasterId()
@@ -7706,6 +8082,24 @@ class RemoveTerminals extends Rpc
  */
 class RestartCaster extends Rpc
 {
+}
+
+/**
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class RestartLivePullToPush extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
 }
 
 /**
@@ -7864,22 +8258,26 @@ class SendLiveMessageGroup extends Rpc
 }
 
 /**
+ * @method string getStorage()
+ * @method $this withStorage($value)
+ * @method string getBody()
+ * @method $this withBody($value)
+ * @method string getSenderInfo()
+ * @method $this withSenderInfo($value)
+ * @method string getMsgType()
+ * @method $this withMsgType($value)
+ * @method string getHighReliability()
+ * @method $this withHighReliability($value)
  * @method string getDataCenter()
  * @method $this withDataCenter($value)
  * @method string getMsgTid()
  * @method $this withMsgTid($value)
- * @method string getBody()
- * @method $this withBody($value)
  * @method string getSenderId()
  * @method $this withSenderId($value)
  * @method string getReceiverId()
  * @method $this withReceiverId($value)
  * @method string getAppId()
  * @method $this withAppId($value)
- * @method string getSenderInfo()
- * @method $this withSenderInfo($value)
- * @method string getMsgType()
- * @method $this withMsgType($value)
  */
 class SendLiveMessageUser extends Rpc
 {
@@ -8159,60 +8557,6 @@ class SetCasterSceneConfig extends Rpc
 }
 
 /**
- * @method string getCasterId()
- * @method $this withCasterId($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- * @method array getSyncGroup()
- */
-class SetCasterSyncGroup extends Rpc
-{
-
-    /**
-     * @param array $syncGroup
-     *
-     * @return $this
-     */
-	public function withSyncGroup(array $syncGroup)
-	{
-	    $this->data['SyncGroup'] = $syncGroup;
-		foreach ($syncGroup as $depth1 => $depth1Value) {
-			if(isset($depth1Value['HostResourceId'])){
-				$this->options['query']['SyncGroup.' . ($depth1 + 1) . '.HostResourceId'] = $depth1Value['HostResourceId'];
-			}
-			if(isset($depth1Value['Mode'])){
-				$this->options['query']['SyncGroup.' . ($depth1 + 1) . '.Mode'] = $depth1Value['Mode'];
-			}
-			foreach ($depth1Value['ResourceIds'] as $i => $iValue) {
-				$this->options['query']['SyncGroup.' . ($depth1 + 1) . '.ResourceIds.' . ($i + 1)] = $iValue;
-			}
-			if(isset($depth1Value['SyncDelayThreshold'])){
-				$this->options['query']['SyncGroup.' . ($depth1 + 1) . '.SyncDelayThreshold'] = $depth1Value['SyncDelayThreshold'];
-			}
-			foreach ($depth1Value['SyncOffsets'] as $i => $iValue) {
-				$this->options['query']['SyncGroup.' . ($depth1 + 1) . '.SyncOffsets.' . ($i + 1)] = $iValue;
-			}
-		}
-
-		return $this;
-    }
-}
-
-/**
- * @method string getEventName()
- * @method $this withEventName($value)
- * @method string getStartTimeUTC()
- * @method $this withStartTimeUTC($value)
- * @method string getCasterId()
- * @method $this withCasterId($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- */
-class SetCasterTimedEvent extends Rpc
-{
-}
-
-/**
  * @method string getSSLProtocol()
  * @method $this withSSLProtocol($value)
  * @method string getSecurityToken()
@@ -8234,6 +8578,68 @@ class SetCasterTimedEvent extends Rpc
  */
 class SetLiveDomainCertificate extends Rpc
 {
+}
+
+/**
+ * @method string getSwitch()
+ * @method $this withSwitch($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ */
+class SetLiveDomainMultiStreamConfig extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
+}
+
+/**
+ * @method string getAppName()
+ * @method $this withAppName($value)
+ * @method string getStreamName()
+ * @method $this withStreamName($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ * @method string getUpstreamSequence()
+ * @method $this withUpstreamSequence($value)
+ */
+class SetLiveDomainMultiStreamMaster extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
+}
+
+/**
+ * @method string getAppName()
+ * @method $this withAppName($value)
+ * @method string getStreamName()
+ * @method $this withStreamName($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ * @method string getOptimalMode()
+ * @method $this withOptimalMode($value)
+ */
+class SetLiveDomainMultiStreamOptimalMode extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
 }
 
 /**
@@ -8375,18 +8781,40 @@ class SetLiveStreamPreloadTasks extends Rpc
  * @method $this withAuthType($value)
  * @method string getNotifyReqAuth()
  * @method $this withNotifyReqAuth($value)
+ * @method string getExceptionNotifyUrl()
+ * @method $this withExceptionNotifyUrl($value)
  * @method string getNotifyUrl()
  * @method $this withNotifyUrl($value)
  * @method string getNotifyType()
  * @method $this withNotifyType($value)
+ * @method string getSwitchNotifyUrl()
+ * @method $this withSwitchNotifyUrl($value)
  * @method string getDomainName()
  * @method $this withDomainName($value)
  * @method string getOwnerId()
  * @method $this withOwnerId($value)
+ * @method string getExceptionNotifyType()
+ * @method $this withExceptionNotifyType($value)
  * @method string getNotifyAuthKey()
  * @method $this withNotifyAuthKey($value)
  */
 class SetLiveStreamsNotifyUrlConfig extends Rpc
+{
+}
+
+/**
+ * @method string getMaterialId()
+ * @method $this withMaterialId($value)
+ * @method string getCasterId()
+ * @method $this withCasterId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getResourceType()
+ * @method $this withResourceType($value)
+ * @method string getResourceUrl()
+ * @method $this withResourceUrl($value)
+ */
+class SetShowListBackground extends Rpc
 {
 }
 
@@ -8455,6 +8883,14 @@ class StartLiveDomain extends Rpc
 /**
  * @method string getSingleSubParams()
  * @method $this withSingleSubParams($value)
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getStreamURL()
+ * @method $this withStreamURL($value)
+ * @method string getMultiStreamURL()
+ * @method $this withMultiStreamURL($value)
+ * @method string getMaxIdleTime()
+ * @method $this withMaxIdleTime($value)
  * @method string getSeiParams()
  * @method $this withSeiParams($value)
  * @method string getTranscodeParams()
@@ -8467,10 +8903,6 @@ class StartLiveDomain extends Rpc
  * @method $this withMixMode($value)
  * @method string getChannelId()
  * @method $this withChannelId($value)
- * @method string getTaskId()
- * @method $this withTaskId($value)
- * @method string getStreamURL()
- * @method $this withStreamURL($value)
  */
 class StartLiveMPUTask extends Rpc
 {
@@ -8500,6 +8932,31 @@ class StartLiveStreamMonitor extends Rpc
  */
 class StartPlaylist extends Rpc
 {
+}
+
+/**
+ * @method string getStorageParams()
+ * @method $this withStorageParams($value)
+ * @method string getNotifyUrl()
+ * @method $this withNotifyUrl($value)
+ * @method string getSubscribeParams()
+ * @method $this withSubscribeParams($value)
+ * @method string getRecordParams()
+ * @method $this withRecordParams($value)
+ * @method string getMixTranscodeParams()
+ * @method $this withMixTranscodeParams($value)
+ * @method string getAppId()
+ * @method $this withAppId($value)
+ * @method string getChannelId()
+ * @method $this withChannelId($value)
+ * @method string getMixLayoutParams()
+ * @method $this withMixLayoutParams($value)
+ */
+class StartRtcCloudRecording extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -8559,6 +9016,24 @@ class StopLiveMPUTask extends Rpc
 }
 
 /**
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class StopLivePullToPush extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+
+    /** @var string */
+    public $method = 'GET';
+}
+
+/**
  * @method string getMonitorId()
  * @method $this withMonitorId($value)
  * @method string getOwnerId()
@@ -8586,6 +9061,17 @@ class StopPlaylist extends Rpc
  */
 class StopRtcAsrTask extends Rpc
 {
+}
+
+/**
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ */
+class StopRtcCloudRecording extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -8636,6 +9122,21 @@ class TagLiveResources extends Rpc
 }
 
 /**
+ * @method string getGroupId()
+ * @method $this withGroupId($value)
+ * @method string getDataCenter()
+ * @method $this withDataCenter($value)
+ * @method string getAppId()
+ * @method $this withAppId($value)
+ */
+class UnbanLiveMessageGroup extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getAll()
  * @method $this withAll($value)
  * @method array getResourceId()
@@ -8677,6 +9178,21 @@ class UnTagLiveResources extends Rpc
 
 		return $this;
     }
+}
+
+/**
+ * @method string getCasterId()
+ * @method $this withCasterId($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getNewResourceGroupId()
+ * @method $this withNewResourceGroupId($value)
+ */
+class UpdateCasterResourceGroup extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 }
 
 /**
@@ -8767,6 +9283,56 @@ class UpdateCasterSceneConfig extends Rpc
 }
 
 /**
+ * @method string getTemplate()
+ * @method $this withTemplate($value)
+ * @method string getResWithSource()
+ * @method $this withResWithSource($value)
+ * @method string getLazy()
+ * @method $this withLazy($value)
+ * @method string getGop()
+ * @method $this withGop($value)
+ * @method string getAudioCodec()
+ * @method $this withAudioCodec($value)
+ * @method string getTemplateType()
+ * @method $this withTemplateType($value)
+ * @method string getAudioProfile()
+ * @method $this withAudioProfile($value)
+ * @method string getHeight()
+ * @method $this withHeight($value)
+ * @method string getApp()
+ * @method $this withApp($value)
+ * @method string getEncryptParameters()
+ * @method $this withEncryptParameters($value)
+ * @method string getAudioChannelNum()
+ * @method $this withAudioChannelNum($value)
+ * @method string getProfile()
+ * @method $this withProfile($value)
+ * @method string getFPS()
+ * @method $this withFPS($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getExtWithSource()
+ * @method $this withExtWithSource($value)
+ * @method string getBitrateWithSource()
+ * @method $this withBitrateWithSource($value)
+ * @method string getAudioRate()
+ * @method $this withAudioRate($value)
+ * @method string getFpsWithSource()
+ * @method $this withFpsWithSource($value)
+ * @method string getAudioBitrate()
+ * @method $this withAudioBitrate($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ * @method string getWidth()
+ * @method $this withWidth($value)
+ * @method string getVideoBitrate()
+ * @method $this withVideoBitrate($value)
+ */
+class UpdateCustomLiveStreamTranscode extends Rpc
+{
+}
+
+/**
  * @method string getStreamInput()
  * @method $this withStreamInput($value)
  * @method string getStreamOutput()
@@ -8838,6 +9404,8 @@ class UpdateEventSub extends Rpc
 /**
  * @method string getDescription()
  * @method $this withDescription($value)
+ * @method string getSuffix()
+ * @method $this withSuffix($value)
  * @method string getSubtitleName()
  * @method $this withSubtitleName($value)
  * @method string getRulesId()
@@ -8848,6 +9416,8 @@ class UpdateEventSub extends Rpc
  * @method $this withOwnerId($value)
  * @method string getIsLazy()
  * @method $this withIsLazy($value)
+ * @method string getStudioName()
+ * @method $this withStudioName($value)
  * @method string getLiveTemplate()
  * @method $this withLiveTemplate($value)
  * @method string getDomain()
@@ -9110,6 +9680,8 @@ class UpdateLiveDetectNotifyConfig extends Rpc
 }
 
 /**
+ * @method string getMultiStreamURL()
+ * @method $this withMultiStreamURL($value)
  * @method string getSingleSubParams()
  * @method $this withSingleSubParams($value)
  * @method string getSeiParams()
@@ -9175,6 +9747,38 @@ class UpdateLivePackageConfig extends Rpc
  */
 class UpdateLivePullStreamInfoConfig extends Rpc
 {
+
+    /** @var string */
+    public $method = 'GET';
+}
+
+/**
+ * @method string getFileIndex()
+ * @method $this withFileIndex($value)
+ * @method string getStartTime()
+ * @method $this withStartTime($value)
+ * @method string getRepeatNumber()
+ * @method $this withRepeatNumber($value)
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getOffset()
+ * @method $this withOffset($value)
+ * @method string getEndTime()
+ * @method $this withEndTime($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getSourceUrls()
+ * @method $this withSourceUrls($value)
+ * @method string getCallbackUrl()
+ * @method $this withCallbackUrl($value)
+ * @method string getRegion()
+ * @method $this withRegion($value)
+ */
+class UpdateLivePullToPush extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
 
     /** @var string */
     public $method = 'GET';
@@ -9307,6 +9911,32 @@ class UpdateLiveStreamMonitor extends Rpc
 }
 
 /**
+ * @method string getTemplate()
+ * @method $this withTemplate($value)
+ * @method string getLazy()
+ * @method $this withLazy($value)
+ * @method string getMix()
+ * @method $this withMix($value)
+ * @method string getApp()
+ * @method $this withApp($value)
+ * @method string getEncryptParameters()
+ * @method $this withEncryptParameters($value)
+ * @method string getWatermark()
+ * @method $this withWatermark($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ * @method string getWaterPattern()
+ * @method $this withWaterPattern($value)
+ * @method string getOnlyAudio()
+ * @method $this withOnlyAudio($value)
+ */
+class UpdateLiveStreamTranscode extends Rpc
+{
+}
+
+/**
  * @method string getYOffset()
  * @method $this withYOffset($value)
  * @method string getPictureUrl()
@@ -9349,20 +9979,6 @@ class UpdateLiveStreamWatermark extends Rpc
  * @method $this withRuleId($value)
  */
 class UpdateLiveStreamWatermarkRule extends Rpc
-{
-}
-
-/**
- * @method string getTopLevelDomain()
- * @method $this withTopLevelDomain($value)
- * @method string getDomainName()
- * @method $this withDomainName($value)
- * @method string getOwnerId()
- * @method $this withOwnerId($value)
- * @method string getSecurityToken()
- * @method $this withSecurityToken($value)
- */
-class UpdateLiveTopLevelDomain extends Rpc
 {
 }
 
@@ -9493,6 +10109,21 @@ class UpdateMixStream extends Rpc
 }
 
 /**
+ * @method string getTaskId()
+ * @method $this withTaskId($value)
+ * @method string getSubscribeParams()
+ * @method $this withSubscribeParams($value)
+ * @method string getMixLayoutParams()
+ * @method $this withMixLayoutParams($value)
+ */
+class UpdateRtcCloudRecording extends Rpc
+{
+
+    /** @var string */
+    public $scheme = 'https';
+}
+
+/**
  * @method string getAppId()
  * @method $this withAppId($value)
  * @method string getCallbackUrl()
@@ -9501,6 +10132,50 @@ class UpdateMixStream extends Rpc
  * @method $this withChannelIds($value)
  */
 class UpdateRtcMPUEventSub extends Rpc
+{
+}
+
+/**
+ * @method string getTemplate()
+ * @method $this withTemplate($value)
+ * @method string getDeleteBframes()
+ * @method $this withDeleteBframes($value)
+ * @method string getLazy()
+ * @method $this withLazy($value)
+ * @method string getGop()
+ * @method $this withGop($value)
+ * @method string getOpus()
+ * @method $this withOpus($value)
+ * @method string getAudioCodec()
+ * @method $this withAudioCodec($value)
+ * @method string getTemplateType()
+ * @method $this withTemplateType($value)
+ * @method string getAudioProfile()
+ * @method $this withAudioProfile($value)
+ * @method string getHeight()
+ * @method $this withHeight($value)
+ * @method string getApp()
+ * @method $this withApp($value)
+ * @method string getAudioChannelNum()
+ * @method $this withAudioChannelNum($value)
+ * @method string getProfile()
+ * @method $this withProfile($value)
+ * @method string getFPS()
+ * @method $this withFPS($value)
+ * @method string getOwnerId()
+ * @method $this withOwnerId($value)
+ * @method string getAudioRate()
+ * @method $this withAudioRate($value)
+ * @method string getAudioBitrate()
+ * @method $this withAudioBitrate($value)
+ * @method string getDomain()
+ * @method $this withDomain($value)
+ * @method string getWidth()
+ * @method $this withWidth($value)
+ * @method string getVideoBitrate()
+ * @method $this withVideoBitrate($value)
+ */
+class UpdateRtsLiveStreamTranscode extends Rpc
 {
 }
 

@@ -1,6 +1,56 @@
 # Change Log
 
-# Change Log
+## [4.67.0](https://github.com/plivo/plivo-php/tree/v4.67.0) (2025-04-30)
+**Feature - New Param added for Start Recording API.**
+- Support `record_channel_type` in Start Recording API and `recordChannelType` in Record XML.
+
+## [4.66.7](https://github.com/plivo/plivo-php/tree/v4.66.7) (2025-04-08)
+**Bug fix - Handle empty message_uuid array for async api**
+- Handle empty message_uuid array for async send sms api
+
+## [4.66.6](https://github.com/plivo/plivo-php/tree/v4.66.6) (2025-03-14)
+**Enhancement - Fix implicit nullable warning .**
+- Fix warnings related to implicit nullable declaration from PHP 8.4.
+
+## [4.66.5](https://github.com/plivo/plivo-php/tree/v4.66.5) (2025-02-25)
+**Enhancement - Supporting parameter_name in WhatsApp Template .**
+- Supporting `parameter_name` in WhatsApp Template .
+
+## [4.66.4](https://github.com/plivo/plivo-php/tree/v4.66.4) (2025-02-18)
+**Enhancement**
+-Handle the error response from the send sms api
+
+## [4.66.3](https://github.com/plivo/plivo-php/tree/v4.66.3) (2024-11-08)
+**Bug fix**
+-Fix subsquent requests to other services after a lookup request
+
+## [4.66.2](https://github.com/plivo/plivo-php/tree/v4.66.2) (2024-10-23)
+**Feature - FraudCheck param in Create, Get and List Session**
+- Support for the `fraud_check` parameter in sms verify session request
+- Added support for `fraud_check` in GET and LIST verify session.
+
+## [4.66.1](https://github.com/plivo/plivo-php/tree/v4.66.1)(2024-10-10)
+**Feature - Dtmf param in Create, Get and List Session**
+- Support for the `dtmf` parameter in voice verify session request
+- Added support for `dtmf` in GET and LIST verify session.
+
+## [4.66.0](https://github.com/plivo/plivo-php/tree/v4.66.0)(2024-09-30)
+**Feature - Adding new param support for Number Masking session with single party **
+- Added `create_session_with_single_party`, `virtual_number_cooloff_period` and `force_pin_authentication` attributes in Masking Session
+
+## [4.65.3](https://github.com/plivo/plivo-php/tree/v4.65.3)(2024-09-06)
+**Feature - Adding more attribute on mdr object**
+- Added `message_sent_time`, `message_updated_time` and `error-message` on get and list Message API
+
+## [4.65.2](https://github.com/plivo/plivo-php/tree/v4.65.2)(2024-09-06)
+**Feature - Adding support for brand_name,app_hash ,code_length in Create,Get and List Session**
+- Added new request param `brand_name`, `code_length` and `app_hash` in create Session API
+- Added support for `brand_name`,  `code_length` and `app_hash` param in get and list Session response
+- 
+## [4.65.1](https://github.com/plivo/plivo-php/tree/v4.65.1)(2024-09-03)
+**Feature - Adding new element for Audio Stream XML **
+- Added `keepCallAlive` element in Audio Stream XML
+
 ## [4.65.0](https://github.com/plivo/plivo-php/tree/v4.65.0)(2024-07-11)
 **Feature - Adding support for Locale param in Create, Get and List Session**
 - Added new request param `locale` in create Session API

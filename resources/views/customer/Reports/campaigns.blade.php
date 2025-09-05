@@ -58,7 +58,7 @@
                             <th>{{__('locale.labels.sms_type')}} </th>
                             <th>{{__('locale.labels.campaigns_type')}}</th>
                             <th>{{__('locale.labels.status')}}</th>
-                            <th>{{__('locale.labels.actions')}}</th>
+                            <th style="width: 12% !important; text-align: center;">{{__('locale.labels.actions')}}</th>
                         </tr>
                         </thead>
                     </table>
@@ -123,6 +123,12 @@
                         rtl: isRtl
                     });
                 }
+
+
+              // Fix: Replace icons after redraw
+              setTimeout(() => {
+                feather.replace();
+              }, 100); // slight delay to ensure DOM update completes
             }
 
             // init table dom

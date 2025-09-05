@@ -105,17 +105,15 @@
                                                 <label for="billing_cycle"
                                                        class="form-label required">{{__('locale.plans.billing_cycle')}}</label>
                                                 <select class="form-select" id="billing_cycle" name="billing_cycle">
-                                                    <option value="monthly" {{ old('billing_cycle') == 'monthly' ? 'selected': null }}>  {{__('locale.labels.monthly')}}</option>
-                                                    <option value="daily" {{ old('billing_cycle') == 'daily' ? 'selected': null }}> {{__('locale.labels.daily')}}</option>
-                                                    <option value="yearly" {{ old('billing_cycle') == 'yearly' ? 'selected': null }}>  {{__('locale.labels.yearly')}}</option>
-                                                    <option value="custom" {{ old('billing_cycle') == 'custom' ? 'selected': null }}>  {{__('locale.labels.custom')}}</option>
+                                                    @foreach (\App\Enums\BillingCycleEnum::getAllValues() as $cycle)
+                                                        <option value="{{ $cycle }}" {{ old('billing_cycle') || 'monthly' == $cycle ? 'selected': null }}> {{__('locale.labels.'.$cycle)}}</option>
+                                                    @endforeach
                                                 </select>
                                             </div>
                                             @error('billing_cycle')
                                             <p><small class="text-danger">{{ $message }}</small></p>
                                             @enderror
                                         </div>
-
 
                                         <div class="col-sm-6 col-12 show-custom">
                                             <div class="mb-1">
